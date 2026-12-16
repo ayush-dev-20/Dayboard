@@ -55,14 +55,22 @@ export function OpenTitle({
       </>
     );
   }
+  // A link, not a button, so opening a task still works inside a shared project's disabled fieldset (V3 feature 06).
   return (
-    <button
-      type="button"
-      onClick={() => (openIn === "page" ? router.push(`/tasks/${item.id}`) : openTask(item.id))}
+    <a
+      href={`/tasks/${item.id}`}
+      role="button"
+      draggable={false}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        if (openIn === "page") router.push(`/tasks/${item.id}`);
+        else openTask(item.id);
+      }}
       className={className}
     >
       {children}
-    </button>
+    </a>
   );
 }
 

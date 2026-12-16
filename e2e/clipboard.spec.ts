@@ -112,6 +112,8 @@ function normalise(doc: Doc | undefined): Doc {
   const content = JSON.parse(JSON.stringify(doc?.content ?? [])) as Node[];
   const strip = (node: Node) => {
     if (node.type === "toggle" && node.attrs) delete node.attrs.id;
+    // The editor numbers blocks for comments (feature 06); these tests are about structure.
+    if (node.attrs) delete node.attrs.blockId;
     // The editor writes `start: 1` on every numbered list it makes.
     if (node.type === "orderedList" && node.attrs?.start === 1) delete node.attrs.start;
     if (node.attrs && Object.keys(node.attrs).length === 0) delete node.attrs;

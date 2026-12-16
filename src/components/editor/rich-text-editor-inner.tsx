@@ -21,6 +21,7 @@ import { createExtensions } from "./extensions";
 import type { HelpMode } from "./ai-selection-menu";
 import { FormatToolbar, SelectionMenu } from "./toolbar";
 import type { TiptapDoc } from "@/lib/editor/types";
+import { keyWithoutBlockIds } from "@/lib/editor/block-ids";
 import { cn } from "@/lib/utils";
 
 /**
@@ -73,6 +74,8 @@ export type RichTextEditorProps = {
    * from the document, not from `initialContent`, and the built-in history is off.
    */
   collab?: { extensions: AnyExtension[] };
+  /** More extensions made by the host (a note adds the comment markers). Read once, when the editor is created. */
+  extraExtensions?: AnyExtension[];
 };
 
 const subscribeOnline = (notify: () => void) => {
@@ -108,6 +111,7 @@ export default function RichTextEditor({
   template = false,
   readOnly = false,
   collab,
+  extraExtensions,
 }: RichTextEditorProps) {
   const offline = !useSyncExternalStore(
     subscribeOnline,
@@ -146,10 +150,13 @@ export default function RichTextEditor({
       ...createExtensions(placeholder, {
         interactive: true,
         collab: Boolean(collab),
+        // A read-only editor shows the text as it is; it does not number blocks (feature 06).
+        blockIds: !readOnly,
         getContext: holder.get,
         onLimit: (message) => toast(message),
       }),
       ...(collab?.extensions ?? []),
+      ...(extraExtensions ?? []),
     ],
     editorProps: {
       // ⌘/Ctrl+Shift+J opens Writing help for the current selection.
@@ -172,7 +179,14 @@ export default function RichTextEditor({
         "aria-label": label,
       },
     },
-    onUpdate: ({ editor: e }) => onChange(toPlainDoc(e.getJSON())),
+    onUpdate: ({ editor: e, transaction }) => {
+      const json = e.getJSON();
+      // Numbering blocks for comments (feature 06) is not an edit: opening a note must not save it. A change that only
+      // added ids leaves the text as it was before the transaction; the ids go out with the next real change, or when a
+      // comment is started (`saveBeforeComment` on the note page).
+      if (keyWithoutBlockIds(json) === keyWithoutBlockIds(transaction.before.toJSON())) return;
+      onChange(toPlainDoc(json));
+    },
     onBlur: () => onBlur?.(),
   });
 

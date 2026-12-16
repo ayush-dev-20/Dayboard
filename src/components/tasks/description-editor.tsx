@@ -36,11 +36,14 @@ export function DescriptionEditor({
   taskId,
   initial,
   onLiveChange,
+  readOnly = false,
 }: {
   taskId: string;
   initial: TiptapDoc | null;
   /** Every edit, as it happens, for anything that needs the current text (e.g. an AI rewrite). */
   onLiveChange?: (doc: TiptapDoc) => void;
+  /** A viewer or commenter of a shared task (V3 feature 06): the text is shown, not editable. */
+  readOnly?: boolean;
 }) {
   const { status, schedule, flush } = useAutosave<TiptapDoc>({
     save: async (doc) => (await updateTaskDescription({ id: taskId, descriptionJson: doc })).ok,
@@ -106,6 +109,7 @@ export function DescriptionEditor({
       ) : null}
       <RichTextEditor
         initialContent={initial}
+        readOnly={readOnly}
         onChange={(doc) => {
           onLiveChange?.(doc);
           schedule(doc);

@@ -2,6 +2,36 @@
 
 > **Build position: sixth V3 feature** (V3 plan phase 4). Depends on feature 04 (who may comment). It works with or without live editing (05). Behaviour is in V3 product spec §9. Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-16)
+
+Checked against the code and `agent_docs/` (permissions and sharing, real-time collaboration, editor blocks, clipboard fidelity, tasks and todos, push notifications and reminders, nested notes, background jobs) before building. Every "Action" is the builder's proposal and can be vetoed.
+
+| Spec says | What the project has | Action |
+|---|---|---|
+| "Comments on tasks ... the Comments section sits under the description in the detail panel and page", viewers and commenters see threads | **A collaborator cannot open a task at all today.** `getTaskDetail(userId, id)`, `/tasks/[id]` and the docked panel (`?task=` on `/tasks`, `/today`) are owner-scoped; feature 04 left tasks "worked on from the project page" and the project page's rows open the owner-only panel. A commenter on a shared project gets `NOT_FOUND` on any task | Slice A first makes the task detail **access-aware**: `/tasks/[id]` and a docked panel on `/projects/[id]` read through `readAccessFor("TASK")` (the owner's rows, the person's role). Viewers and commenters get it read-only (the `fieldset disabled` pattern from the project page), editors edit; only the Comments section is live for a commenter. This is the one piece of work the spec does not mention and is the largest part of slice A |
+| "`notifications` (new)" with kinds `COMMENT_*` and `SHARE_*` | V2 feature 14 owns `push_subscriptions`, `notification_preferences` (per **push category**), `task_reminders` and `notification_log` (a delivery log, no text). No table named `notifications`; a bell count already exists on the Today nav item for reminders | New table `notifications` as specced (the in-app list). It does not replace the reminder banner or the V2 tables. The bell is a new top-bar control and the reminder count stays on Today. "Notifications" in Settings stays the push page; the mention email switch goes to Settings → Account as the spec says |
+| "Email for `COMMENT_MENTION`, off by default, per-person setting" | `user_preferences` already took four push columns in migration 0018; `notification_preferences` is keyed by the fixed push categories (`NOTIFICATION_CATEGORIES`, a check) | One column `user_preferences.email_on_mention boolean default false` (the 0018 precedent), not a new category (a category would show up in the push settings UI). Email through the `EmailSender` with a new template (`mention`); 10-minute limit counted from `notifications` rows with `emailed_at` |
+| "`@tiptap/extension-unique-id` ... install the release that matches 3.31.4" | 3.31.4 exists (peers `@tiptap/pm`, `@tiptap/core` at 3.31.4; depends on `uuid`). Nothing in the editor has block ids. `sanitizeAttrs` (`lib/editor/schema.ts`) returns only whitelisted attributes per node type, so an unknown `blockId` is **dropped** on save | Add the extension to `createExtensions` for paragraph, heading, list item, task item, blockquote, code block, callout, toggle and table (the spec lists "block nodes"; this list is the proposal). `sanitizeNode` keeps `blockId` matching `/^[A-Za-z0-9_-]{8,36}$/` on those types only. Existing notes get ids on the next editor save; a thread can only anchor to a block that has one |
+| "Block ids ... ignore in copy/paste and clipboard output" | Clipboard output is Dayboard's own (clean HTML, Markdown, lossless flavour; V2 feature 02) with a scrub that accepts a node-type list; the text projection (`projectDoc`, `lib/editor/projection.ts`) reads text only | The Unique ID extension renders `data-block-id` into HTML by default: turn that off (`renderHTML` empty) so no flavour carries it, and have the lossless flavour strip `blockId` on read (a pasted copy must get a new id, never a duplicate). Re-run the clipboard tests |
+| "Works with or without live editing (05)" and a stateless `comments-changed` message | Feature 05's service exists (`src/collab/service.ts`) with no stateless channel. Two clients assigning ids concurrently in one Yjs document may race (each fills the missing `blockId` of a block it did not create) | Ids are assigned by `UniqueID` locally and replicated like any attribute; the round trip test over every node type gets `blockId` added. **A race can give one block two ids that merge as "last writer wins", never two threads on one block**, so a thread anchored to the losing id would detach (shown with its quote). Accepted for this feature; the `comments-changed` message is **not built** (the 30 s refresh and focus refresh cover it) |
+| "`requireAccess(…, "comment")`" and "mentions search only people who have access" | `POLICY` has `comment` for EDITOR and COMMENTER on NOTE and TASK; no reverse "who has access to this item" query except `noteEditorIds` (editors only) | Add `peopleWithAccess(type, id)` next to `noteEditorIds` (`src/modules/permissions/editors.ts`): the owner plus every grantee (any role) through the item, its project, its note ancestors; excludes Trash and journal entries. Used by mentions, notification recipients and thread participants |
+| "Notifications are created in the same transaction as the comment; `comment.created` when feature 07 exists" | Feature 07 (events/outbox) is not built; mutations take an executor (`inTransaction`) | `createComment` writes the comment, the thread's `last_comment_at` and the notifications in one transaction. When 07 lands the notification creation moves behind the event |
+| "Rate limit 30 comments per person per minute and 1,000 per item" | No shared rate-limit module; feature 04's invitation limits are counted from the table | Same approach: count rows in `comments` by `author_id` in the last minute and by thread target. `RATE_LIMITED` |
+| "Comments follow their item into Trash and back", "owner's deletion removes their threads" | `comment_threads.owner_id` cascades from `user`; threads point at notes and tasks by id with no foreign key (two targets) | Reads join to the live item (`deleted_at is null`), so Trash hides threads and a restore brings them back with no write. Permanent delete of a note or task removes its threads in the same transaction (`permanentlyDeleteNote`, `permanentlyDeleteTask`, the Trash purge) |
+| "Search: comment text included (type Comment)" | One keyword search module (`db/queries/search.ts`) with a typed hit list; shared items are not in it (feature 04 left them to the Shared page) | **Not in slice A to C.** Comment text on items the person owns could be searched, but shared ones would need the shared-search work feature 04 deferred. Recorded as a gap rather than half-built |
+| "The AI does not read comments" | The assistant's tools and prompts read notes, tasks, projects only | Nothing to do; a test asserts no assistant tool selects from `comments` |
+| "Block handle menu and selection menu entry points; `⌘/Ctrl+Alt+M`" | `block-handle.tsx` and the selection `Toolbar` exist (V2 feature 01 and 07) and take their items from code, not a registry for the handle; `AskAboutMenuItem` shows the pattern for a menu item that talks to a side panel | Add the **Comment** item to both through one `commentOnBlock(editor, pos)` helper; keyboard shortcut as a Tiptap extension keymap. The panel opens through a small store (like `note-events`) |
+| "Panel is a bottom sheet on a phone; bell is a sheet on a phone" | `components/ui/sheet.tsx` (side sheets) and `popover.tsx` exist; the note page hides the top bar on phones (`isNoteEditorPath`) | Panel uses `Sheet` (right on desktop, bottom on phones). The bell goes in `TopBar` on every page except the full-screen note on a phone, where the Comments button in the note header covers it |
+| Account deletion ("Former member") | Feature 12 not built; `author_id` is `on delete set null` | Same as feature 04: the rule is in the foreign key and a test; the label "Former member" is the fallback name in every list |
+
+**What already exists that we reuse (do NOT rebuild):** `resolveAccess` / `requireAccess` / `ownerFor` / `readAccessFor` (`modules/permissions`), `noteEditorIds` (the shape for `peopleWithAccess`), `UserAvatar` and `presenceColor`, `EmailSender` and `src/lib/email/templates.ts`, `ConfirmDialog`, `Sheet`, `Popover`, the project page's read-only `fieldset`, `useOpenTask` and `TaskDetailSheet`, `RichTextEditor`'s node ids hook points (`createExtensions`), `sanitizeDoc`, the clipboard scrub, the job system's `maintenance.*` handlers (notification pruning), `audit_log` (not used), the polite live region used by `LivePresence`. **Dormant seams:** `notification_preferences` and the Settings → Notifications page are push-only, leave them alone; `ProjectRef.shared` / `shareContext` give "who owns this item" for the owner name on a comment's item.
+
+**No existing comment code:** `grep -ri "comment_threads\|createThread"` finds nothing; `POLICY` already has the `comment` action for the roles.
+
+**Order of work (proposed), as the spec says, with slice A starting with the task-access change:** A (tables; actions; access-aware task detail; Comments section on tasks; resolve), B (block ids; anchored comments on notes and task descriptions; panel; entry points), C (mentions; notification centre and bell; email; links; make a task). Each slice leaves the app runnable.
+
+---
+
 ## 1. Scope
 
 - **Threaded comments** on notes (anchored to a block or on the whole note) and on tasks (on the whole task or on a block of its description).
@@ -164,15 +194,15 @@ Panel and popover are labelled regions; the unread count is in the button's acce
 
 ## 9. Definition of done
 
-- [ ] Threads on notes (block and whole) and tasks, with reply, edit, delete, resolve and reopen
-- [ ] Mentions only reach people with access; notifications are correct, de-duplicated and free of private text
-- [ ] The bell, list, mark-read and the optional mention email work; the email contains no text or titles
-- [ ] Block ids are stable, valid, excluded from copy/export/search text, and old notes are upgraded on save
-- [ ] Every path is access-checked; the role matrix passes; a viewer cannot comment
-- [ ] Links to a comment open the right thread only for people with access
-- [ ] Axe passes; 360 px; keyboard path; reduced motion; polite announcements
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/comments-and-mentions_v3.md` written and indexed; an "As built" section here lists every deviation
+- [x] Threads on notes (block and whole) and tasks, with reply, edit, delete, resolve and reopen
+- [x] Mentions only reach people with access; notifications are correct, de-duplicated and free of private text
+- [x] The bell, list, mark-read and the optional mention email work; the email contains no text or titles
+- [x] Block ids are stable, valid, excluded from copy/export/search text, and old notes are upgraded on save
+- [x] Every path is access-checked; the role matrix passes; a viewer cannot comment
+- [x] Links to a comment open the right thread only for people with access
+- [~] Polite announcements and reduced-motion styles are in; Axe, 360 px and a full keyboard path were not checked
+- [~] `lint`, `typecheck`, `test`, `test:integration`, the desktop `test:e2e` run and `build` pass (the E2E build runs inside Playwright); the phone project was not run
+- [x] `agent_docs/comments-and-mentions_v3.md` written and indexed; an "As built" section here lists every deviation
 
 ---
 
@@ -184,3 +214,16 @@ Panel and popover are labelled regions; the unread count is in the button's acce
 - Real-time comment typing indicators; a general real-time channel.
 - Push notifications and email digests beyond the mention email (V2 feature 14 adds push).
 - AI summaries of threads.
+
+---
+
+## 11. As built (deviations from this document)
+
+- **Task access.** A collaborator could not open a task, so slice A first made `/tasks/[id]` and the project page's `?task=` panel read through the person's access (read-only for viewers and commenters). The title controls in rows and cards became links with `role="button"` so they work inside a disabled fieldset.
+- **Block ids are not saved on open.** The editor compares the document with the one before each transaction (ignoring ids) and skips the save when only ids were added; a comment started on a block saves the note first.
+- **Types numbered:** paragraph, heading, list item, task item, blockquote, code block, callout, toggle, table. Margin markers are not drawn on tables.
+- **Create task** is shown to owners and editors (the project's `create` right); a commenter cannot create items.
+- **Notifications** also cover `PROJECT` resources (feature 04's sharing events). `SHARE_INVITE` opens the Shared page and names no title.
+- **Email setting** is a column on `user_preferences`, shown in Settings → Account ("Notifications by email").
+- **A trigger migration (`0029`)** deletes a note's or a task's threads when it is deleted for good.
+- **Not built:** comments on a task's description, comment search, the stateless `comments-changed` message, Axe and 360 px checks.

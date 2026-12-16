@@ -12,7 +12,8 @@ import { setSheetMode } from "./sheet-state";
 export function useTaskPanelPath(): string {
   const pathname = usePathname();
   if (pathname === "/today") return "/today";
-  if (/^\/(canvases|journal)\/[^/]+$/.test(pathname)) return pathname;
+  // A shared project opens its tasks beside it too: a collaborator has no Tasks page of their own for them (feature 06).
+  if (/^\/(canvases|journal|projects)\/[^/]+$/.test(pathname)) return pathname;
   return "/tasks";
 }
 

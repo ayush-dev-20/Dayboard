@@ -961,3 +961,45 @@
     opacity: 0;
   }
 }
+
+/* Comments on a block (V3 feature 06 §5): the count in the right margin, and the brief highlight when a thread is chosen. */
+.rich-text-document [data-blockid] {
+  position: relative;
+}
+.block-comment-marker {
+  position: absolute;
+  top: 0.15em;
+  right: -2.75rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.block-comment-marker:hover,
+.block-comment-marker:focus-visible {
+  color: var(--foreground);
+  border-color: var(--primary);
+}
+@media (max-width: 767px) {
+  .block-comment-marker {
+    right: -0.25rem;
+    top: -1.1rem;
+  }
+}
+.comment-highlight {
+  background: var(--primary-subtle);
+  border-radius: 4px;
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .comment-highlight {
+    transition: background 0.4s ease;
+  }
+}

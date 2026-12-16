@@ -42,6 +42,9 @@ export const userPreferences = pgTable(
     }),
     // V2 feature 15: the weekly review. On by default (it works without AI, as facts only). `day` is 0 (Sunday) to 6,
     // null for the last day of the person's week; `hour` is local.
+    // V3 feature 06: an email when someone mentions the person in a comment (off by default; names the actor and the kind
+    // of item only).
+    emailOnMention: boolean("email_on_mention").notNull().default(false),
     weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
     weeklyReviewDay: smallint("weekly_review_day"),
     weeklyReviewHour: smallint("weekly_review_hour").notNull().default(17),

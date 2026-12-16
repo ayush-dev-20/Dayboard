@@ -1,4 +1,6 @@
 import StarterKit from "@tiptap/starter-kit";
+import UniqueID from "@tiptap/extension-unique-id";
+import { BLOCK_ID_ATTRIBUTE, BLOCK_ID_TYPES } from "@/lib/editor/block-ids";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import Placeholder from "@tiptap/extension-placeholder";
 import { isAllowedLink } from "@/lib/editor/schema";
@@ -34,6 +36,11 @@ export type ExtensionOptions = {
   onLimit?: LimitHandler;
   /** Live editing (V3 feature 05): the shared document keeps the history, so the built-in undo is off. */
   collab?: boolean;
+  /**
+   * Give every block a stable id (V3 feature 06). Off for a read-only view that must not change the text (the AI preview,
+   * a viewer's editor); ids that exist are still kept.
+   */
+  blockIds?: boolean;
 };
 
 /**
@@ -57,6 +64,15 @@ export function createExtensions(placeholder = "", options: ExtensionOptions = {
       },
     }),
     Document,
+    // Block ids for comments. An update that came from another person through the shared document is not ours to
+    // number again (feature 05): the id travels with the block.
+    UniqueID.configure({
+      attributeName: BLOCK_ID_ATTRIBUTE,
+      types: [...BLOCK_ID_TYPES],
+      updateDocument: options.blockIds ?? true,
+      filterTransaction: (tr) =>
+        !(tr.getMeta("y-sync$") as { isChangeOrigin?: boolean } | undefined)?.isChangeOrigin,
+    }),
     TaskList,
     TaskItem.configure({ nested: false }),
     createCallout(interactive),

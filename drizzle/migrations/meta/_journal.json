@@ -197,6 +197,20 @@
       "when": 1794840937713,
       "tag": "0027_collab_snapshot_prune",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797408044186,
+      "tag": "0028_comments_and_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797411450490,
+      "tag": "0029_comment_thread_cleanup",
+      "breakpoints": true
     }
   ]
 }

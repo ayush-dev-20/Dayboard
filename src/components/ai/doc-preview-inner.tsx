@@ -36,7 +36,7 @@ export default function DocPreviewInner({
   const editor = useEditor({
     immediatelyRender: false,
     editable: false,
-    extensions: createExtensions(),
+    extensions: createExtensions("", { blockIds: false }),
     editorProps: {
       attributes: { role: "document", "aria-label": label, tabindex: "-1" },
     },

@@ -90,10 +90,18 @@ export function TaskRow({
           disabled={cancelled}
         />
 
-        <button
-          type="button"
+        {/* A link, not a button: on a shared project a viewer's page is a disabled fieldset, and opening a task to read or
+            comment on it must still work (V3 feature 06). A plain click opens the panel; a modified click opens the page. */}
+        <a
+          href={`/tasks/${task.id}`}
+          role="button"
+          draggable={false}
           data-row-focus
-          onClick={() => onOpen(task.id)}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            onOpen(task.id);
+          }}
           className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left text-[16px] md:text-[14px]"
         >
           {task.emoji ? (
@@ -112,7 +120,7 @@ export function TaskRow({
           {cancelled ? (
             <span className="shrink-0 type-body-sm text-muted-foreground">Cancelled</span>
           ) : null}
-        </button>
+        </a>
 
         <div className="flex shrink-0 items-center gap-3 pl-2">
           {task.dueDate ? (

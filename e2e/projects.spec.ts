@@ -113,6 +113,8 @@ test.describe("creating and managing projects", () => {
     await page.getByLabel("Project name").fill("Final name");
     await page.getByLabel("Project name").blur();
     await expect.poll(async () => (await projectByName(user.id, "Final name"))?.id).toBe(id);
+    // The save refreshes the page and the header is made again: wait for that before typing in it.
+    await page.waitForLoadState("networkidle");
 
     await page.getByLabel("Project description").fill("What it is for");
     await page.getByLabel("Project description").blur();

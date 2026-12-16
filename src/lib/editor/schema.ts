@@ -1,3 +1,4 @@
+import { BLOCK_ID_ATTRIBUTE, BLOCK_ID_TYPES, isBlockId } from "./block-ids";
 import { z } from "zod";
 import { isSingleEmoji } from "@/lib/emoji";
 import {
@@ -317,6 +318,8 @@ export function sanitizeAttrs(type: string, raw: unknown): Record<string, unknow
   }
 }
 
+const BLOCK_ID_TYPES_SET: ReadonlySet<string> = new Set(BLOCK_ID_TYPES);
+
 type Context = { depth: number; parent: string; listDepth: number; allowSubNotes: boolean };
 
 function sanitizeNode(raw: unknown, ctx: Context): TiptapNode {
@@ -352,6 +355,14 @@ function sanitizeNode(raw: unknown, ctx: Context): TiptapNode {
   const node: TiptapNode = { type };
   const attrs = sanitizeAttrs(type, raw.attrs);
   if (attrs) node.attrs = attrs;
+  // A block id (feature 06): kept only on the blocks a comment can be about, and only when it has the editor's shape.
+  if (
+    BLOCK_ID_TYPES_SET.has(type) &&
+    isRecord(raw.attrs) &&
+    isBlockId(raw.attrs[BLOCK_ID_ATTRIBUTE])
+  ) {
+    node.attrs = { ...(node.attrs ?? {}), [BLOCK_ID_ATTRIBUTE]: raw.attrs[BLOCK_ID_ATTRIBUTE] };
+  }
 
   if (LEAF_TYPES.has(type)) return node;
 

@@ -20,6 +20,7 @@ import {
 } from "@/lib/sharing/invitations";
 import { accessibleWhere } from "@/modules/permissions/access";
 import { recheckCollabAccess } from "@/lib/collab/notify";
+import { notifyShare } from "@/modules/comments/notifications";
 import { requireOwner } from "@/modules/permissions/acting";
 import type { GrantRole } from "@/modules/permissions/types";
 
@@ -179,6 +180,19 @@ export async function inviteToShare(
     [resourceRef(input.type, input.id), { type: "invitation", id: created.id }],
     `Invited 1 person as ${input.role.toLowerCase()}.`,
   );
+  // An address that already has an account also finds the invitation in the notification list.
+  const [invitee] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(sql`lower(${user.email}) = ${email}`);
+  if (invitee)
+    await notifyShare({
+      userId: invitee.id,
+      kind: "SHARE_INVITE",
+      resourceType: input.type,
+      resourceId: input.id,
+      actorId,
+    });
   try {
     await getEmailSender().send(
       shareInvitationMessage({
@@ -283,6 +297,13 @@ export async function changeShareRole(
     [resourceRef(grant.resourceType, grant.resourceId), { type: "grant", id: grant.id }],
     `Changed 1 person's role to ${input.role.toLowerCase()}.`,
   );
+  await notifyShare({
+    userId: grant.granteeId,
+    kind: "SHARE_ROLE_CHANGED",
+    resourceType: grant.resourceType as "PROJECT" | "NOTE",
+    resourceId: grant.resourceId,
+    actorId,
+  });
   await recheckCollabAccess();
 }
 
@@ -296,6 +317,13 @@ export async function removeShare(actorId: string, grantId: string) {
     [resourceRef(grant.resourceType, grant.resourceId), { type: "grant", id: grant.id }],
     "Removed 1 person's access.",
   );
+  await notifyShare({
+    userId: grant.granteeId,
+    kind: "SHARE_REMOVED",
+    resourceType: grant.resourceType as "PROJECT" | "NOTE",
+    resourceId: grant.resourceId,
+    actorId,
+  });
   await recheckCollabAccess();
 }
 

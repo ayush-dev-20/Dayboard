@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GripVertical } from "lucide-react";
+import { GripVertical, MessageSquare } from "lucide-react";
 import type { Editor } from "@tiptap/react";
 import {
   DropdownMenu,
@@ -12,6 +12,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { blockAt } from "./block-comments";
+import { startBlockComment } from "./block-comments-start";
 import {
   deleteBlock,
   duplicateBlock,
@@ -178,6 +180,11 @@ export function BlockHandle({ editor, root }: { editor: Editor; root: HTMLElemen
                 <DropdownMenuSeparator />
               </>
             ) : null}
+            <DropdownMenuItem
+              onSelect={() => startBlockComment(editor, blockAt(editor.state.doc, place.pos))}
+            >
+              <MessageSquare strokeWidth={1.5} aria-hidden /> Comment
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => duplicateBlock(editor, place.pos)}>
               Duplicate
             </DropdownMenuItem>

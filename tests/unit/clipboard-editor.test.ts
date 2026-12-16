@@ -1,3 +1,4 @@
+import { withoutEmptyBlockIds } from "@/lib/editor/block-ids";
 // @vitest-environment jsdom
 import { Editor } from "@tiptap/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -44,7 +45,7 @@ const editors: Editor[] = [];
 function makeEditor(content: TiptapDoc): Editor {
   const editor = new Editor({
     extensions: [
-      ...createExtensions("", { interactive: false }),
+      ...createExtensions("", { interactive: false, blockIds: false }),
       ClipboardFidelity.configure({
         getContext: () => ({ surface: "note", ownerId: null, offline: false }),
         onNotice: (message) => notices.push(message),
@@ -52,6 +53,9 @@ function makeEditor(content: TiptapDoc): Editor {
     ],
     content,
   });
+  // The editor reports `blockId: null` on blocks without an id; these tests are about the clipboard, not ids.
+  const getJSON = editor.getJSON.bind(editor);
+  editor.getJSON = () => withoutEmptyBlockIds(getJSON());
   editors.push(editor);
   return editor;
 }

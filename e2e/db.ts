@@ -55,6 +55,8 @@ type TaskSeed = {
   dueTime?: string | null;
   recurrenceRule?: string | null;
   parentTaskId?: string | null;
+  /** A task in a project (V3 feature 06 uses it for shared projects). */
+  projectId?: string | null;
   sortOrder?: number;
 };
 
@@ -66,10 +68,10 @@ export async function insertTask(userId: string, seed: TaskSeed) {
   const done = seed.status === "DONE";
   const [row] = await sql<{ id: string }[]>`
     insert into tasks (id, user_id, title, status, priority, emoji, due_date, due_time, recurrence_rule,
-                       parent_task_id, completed_at, sort_order)
+                       parent_task_id, completed_at, sort_order, project_id)
     values (gen_random_uuid(), ${userId}, ${seed.title}, ${seed.status ?? "PLANNED"}, ${seed.priority ?? "NONE"},
             ${seed.emoji ?? null}, ${seed.dueDate ?? null}, ${seed.dueTime ?? null}, ${seed.recurrenceRule ?? null},
-            ${seed.parentTaskId ?? null}, ${done ? sql`now()` : null}, ${seed.sortOrder ?? seedOrder * 1024})
+            ${seed.parentTaskId ?? null}, ${done ? sql`now()` : null}, ${seed.sortOrder ?? seedOrder * 1024}, ${seed.projectId ?? null})
     returning id`;
   return row!.id;
 }
@@ -1076,4 +1078,11 @@ export async function grantProject(
 ) {
   await sql`insert into resource_grants (id, resource_type, resource_id, owner_id, grantee_id, role)
     values (gen_random_uuid(), 'PROJECT', ${projectId}, ${ownerId}, ${granteeId}, ${role})`;
+}
+
+/** The mention-email preference (V3 feature 06), read straight from the database. */
+export async function emailOnMentionFor(userId: string) {
+  const [row] = await sql<{ email_on_mention: boolean }[]>`
+    select email_on_mention from user_preferences where user_id = ${userId}`;
+  return row?.email_on_mention ?? null;
 }

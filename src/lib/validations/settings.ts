@@ -43,6 +43,8 @@ export const updatePreferencesSchema = z.strictObject({
   weeklyReviewEnabled: z.boolean().optional(),
   weeklyReviewDay: z.number().int().min(0).max(6).nullable().optional(),
   weeklyReviewHour: z.number().int().min(0).max(23).optional(),
+  // V3 feature 06: an email when someone mentions the person in a comment.
+  emailOnMention: z.boolean().optional(),
 });
 
 export const changeEmailSchema = z.object({

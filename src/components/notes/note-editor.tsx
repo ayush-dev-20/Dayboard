@@ -14,6 +14,7 @@ import {
   Folder,
   FolderInput,
   Info,
+  MessageSquare,
   SmilePlus,
   Sparkles,
   Tag,
@@ -96,6 +97,14 @@ import { emitNoteEvent, onNoteEvent } from "./note-events";
 import { SubNotesSection } from "./sub-notes-section";
 import { clientNoteRefs } from "./note-refs";
 import { SummaryPanel } from "./note-ai";
+import { NoteCommentsPanel } from "@/components/comments/note-comments-panel";
+import { useThreads } from "@/components/comments/use-threads";
+import {
+  BlockComments,
+  blockOfSelection,
+  refreshBlockComments,
+} from "@/components/editor/blocks/block-comments";
+import { blockIdsInJson } from "@/lib/editor/block-ids";
 import { LivePresence } from "./live-presence";
 import { useLiveNote } from "./use-live-note";
 import { useNoteSync, type NoteSync } from "./use-note-sync";
@@ -117,6 +126,8 @@ type Props = {
   access?: ShareAccess;
   /** Live editing (V3 feature 05): the server says this note can be edited together, and who is looking. */
   collab?: { enabled: boolean; user: { id: string; name: string } };
+  /** A comment to bring into view (from a notification or email link): the panel opens on its thread. */
+  focusCommentId?: string | null;
 };
 
 const subscribeOnline = (notify: () => void) => {
@@ -170,7 +181,15 @@ function saveStatus(state: NoteSaveState): SaveStatus {
  * The full-page note editor, for new and existing notes alike. A new note is created on the first
  * change, then the address bar is updated without remounting, so the cursor never moves.
  */
-export function NoteEditor({ note, start, backlinks = [], journal, access, collab }: Props) {
+export function NoteEditor({
+  note,
+  start,
+  backlinks = [],
+  journal,
+  access,
+  collab,
+  focusCommentId,
+}: Props) {
   const isOwner = !access || access.role === "OWNER";
   // A viewer or commenter reads; an editor writes the text but does not run the note (move, tags, share).
   const readOnly = Boolean(access) && (access!.role === "VIEWER" || access!.role === "COMMENTER");
@@ -207,6 +226,19 @@ export function NoteEditor({ note, start, backlinks = [], journal, access, colla
   const [placedKey, setPlacedKey] = useState(() =>
     collectNoteRefs(note?.contentJson).blocks.join(","),
   );
+  // Comments (V3 feature 06): the threads on this note, the panel, and the block a new thread is about.
+  const commentsOn = Boolean(note) && !journal;
+  const threads = useThreads("NOTE", note?.id ?? "", commentsOn);
+  const [commentsOpen, setCommentsOpen] = useState(Boolean(focusCommentId));
+  const [commentAnchor, setCommentAnchor] = useState<{ blockId: string; quote: string } | null>(
+    null,
+  );
+  const [blockKey, setBlockKey] = useState(() => blockIdsInJson(note?.contentJson).join(","));
+  const presentBlockIds = useMemo(
+    () => (commentsOn ? new Set(blockKey ? blockKey.split(",") : []) : null),
+    [commentsOn, blockKey],
+  );
+  const openThreadCount = threads.data?.threads.filter((t) => t.status === "OPEN").length ?? 0;
   const [moveOpen, setMoveOpen] = useState(false);
   const [askTopLevel, setAskTopLevel] = useState(false);
   const liveTitle = useRef(note?.title ?? (journal ? journalTitle(journal.date) : ""));
@@ -282,6 +314,76 @@ export function NoteEditor({ note, start, backlinks = [], journal, access, colla
   );
   const sync = held ? liveSync : ordinary;
   const noteId = sync.noteId;
+
+  // Open threads per block, for the markers: redraw them when the list changes.
+  useEffect(() => {
+    const counts: Record<string, number> = {};
+    for (const t of threads.data?.threads ?? []) {
+      if (t.status === "OPEN" && t.anchorBlockId)
+        counts[t.anchorBlockId] =
+          (counts[t.anchorBlockId] ?? 0) + t.comments.filter((c) => !c.deleted).length;
+    }
+    commentCounts.current = counts;
+    const editor = editorRef.current;
+    if (editor && !editor.isDestroyed) refreshBlockComments(editor);
+  }, [threads.data]);
+
+  function jumpToBlock(blockId: string) {
+    const el = document.querySelector<HTMLElement>(`[data-blockid="${CSS.escape(blockId)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    el.classList.add("comment-highlight");
+    window.setTimeout(() => el.classList.remove("comment-highlight"), 2000);
+  }
+
+  function startComment(info: { blockId: string; quote: string } | null) {
+    if (!commentsOn) return;
+    setCommentsOpen(true);
+    if (!info) {
+      toast(
+        "That text can't be commented on yet. Comment on the whole note, or ask the owner to open the note once.",
+      );
+      return;
+    }
+    setCommentAnchor(info);
+  }
+
+  function openCommentsFor(blockId: string) {
+    setCommentsOpen(true);
+    const thread = threads.data?.threads.find(
+      (t) => t.anchorBlockId === blockId && t.status === "OPEN",
+    );
+    window.setTimeout(() => {
+      if (thread)
+        document.getElementById(`thread-${thread.id}`)?.scrollIntoView({ block: "nearest" });
+      jumpToBlock(blockId);
+    }, 60);
+  }
+
+  // A link to a comment: once the threads are in, scroll the text to the block it is about.
+  const focusDone = useRef(false);
+  useEffect(() => {
+    if (!focusCommentId || focusDone.current || !threads.data) return;
+    const thread = threads.data.threads.find((t) =>
+      t.comments.some((c) => c.id === focusCommentId),
+    );
+    if (!thread) return;
+    focusDone.current = true;
+    if (thread.anchorBlockId) window.setTimeout(() => jumpToBlock(thread.anchorBlockId!), 300);
+  });
+
+  // The refs the extension reads are set after the handlers exist.
+  useEffect(() => {
+    commentActions.current = { open: openCommentsFor, start: startComment };
+  });
+
+  /** A thread points at a block id: make sure the saved note has it before the thread is made. */
+  async function saveBeforeComment() {
+    const editor = editorRef.current;
+    if (!editor || held) return;
+    sync.onDocChange(JSON.parse(JSON.stringify(editor.getJSON())));
+    await sync.flush();
+  }
   const ensureOwner = sync.ensureCreated;
 
   // While the connection is down, edits wait in memory: closing the tab would lose them, so the browser asks first.
@@ -361,6 +463,23 @@ export function NoteEditor({ note, start, backlinks = [], journal, access, colla
   const [generateOpen, setGenerateOpen] = useState(Boolean(start?.ai) && aiEnabled);
   const [hasText, setHasText] = useState(!isEmptyDoc(note?.contentJson ?? { type: "doc" }));
   const editorRef = useRef<Editor | null>(null);
+
+  // The margin markers and the ways to start a comment live in one editor extension; it reads its numbers and callbacks
+  // through refs, so the editor is created once.
+  const commentCounts = useRef<Record<string, number>>({});
+  const commentActions = useRef<{
+    open: (blockId: string) => void;
+    start: (info: { blockId: string; quote: string } | null) => void;
+  }>({ open: () => {}, start: () => {} });
+  const commentsExtension = useMemo(
+    () =>
+      BlockComments.configure({
+        getCounts: () => commentCounts.current,
+        onOpen: (blockId) => commentActions.current.open(blockId),
+        onStart: (info) => commentActions.current.start(info),
+      }),
+    [],
+  );
   const generateFocus = useRef(false);
 
   async function startAi(kind: "summary" | "extract") {
@@ -742,6 +861,18 @@ export function NoteEditor({ note, start, backlinks = [], journal, access, colla
         {held ? <LivePresence live={live} /> : <SaveState status={saveStatus(sync.state)} />}
         <LinkedTasks noteId={noteId} tasks={tasks} onChange={setTasks} />
 
+        {commentsOn ? (
+          <Button
+            variant="ghost"
+            aria-pressed={commentsOpen}
+            onClick={() => setCommentsOpen((v) => !v)}
+            aria-label={`Comments, ${openThreadCount} open`}
+          >
+            <MessageSquare strokeWidth={1.5} aria-hidden />
+            {openThreadCount > 0 ? <span className="type-data-sm">{openThreadCount}</span> : null}
+          </Button>
+        ) : null}
+
         {isOwner && access?.shareable && note ? (
           <ShareButton
             type="NOTE"
@@ -1010,6 +1141,7 @@ export function NoteEditor({ note, start, backlinks = [], journal, access, colla
           key={held ? "live" : seed.key}
           initialContent={held ? null : seed.doc}
           collab={held && live.extensions ? { extensions: live.extensions } : undefined}
+          extraExtensions={commentsOn ? [commentsExtension] : undefined}
           variant="document"
           writingHelp={aiEnabled}
           surface="note"
@@ -1027,6 +1159,7 @@ export function NoteEditor({ note, start, backlinks = [], journal, access, colla
             liveDoc.current = doc;
             setHasText(!isEmptyDoc(doc));
             setPlacedKey(collectNoteRefs(doc).blocks.join(","));
+            setBlockKey(blockIdsInJson(doc).join(","));
             sync.onDocChange(doc);
           }}
           onEditorReady={(editor) => {
@@ -1091,6 +1224,24 @@ export function NoteEditor({ note, start, backlinks = [], journal, access, colla
           failureText="Couldn’t find tasks in this note. Nothing was changed."
           emptyText="No tasks found in this note."
           onConfirm={createExtractedTasks}
+        />
+      ) : null}
+      {commentsOn && note ? (
+        <NoteCommentsPanel
+          open={commentsOpen}
+          onOpenChange={setCommentsOpen}
+          noteId={note.id}
+          controller={threads}
+          anchor={commentAnchor}
+          onAnchorDone={() => setCommentAnchor(null)}
+          beforeCreate={saveBeforeComment}
+          presentBlockIds={presentBlockIds}
+          onJump={jumpToBlock}
+          focusCommentId={focusCommentId}
+          onStartFromSelection={() => {
+            const editor = editorRef.current;
+            startComment(editor ? blockOfSelection(editor) : null);
+          }}
         />
       ) : null}
       <MoveNoteDialog

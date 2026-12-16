@@ -6,11 +6,13 @@ import { listUserSessions } from "@/db/queries/sessions";
 import { DeleteAccount } from "@/components/settings/delete-account";
 import { ProfileSection } from "@/components/settings/profile-section";
 import { SessionsSection, type SessionRow } from "@/components/settings/sessions-section";
+import { MentionEmailSetting } from "@/components/settings/mention-email-setting";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { SignInMethods } from "@/components/settings/sign-in-methods";
 import { auth } from "@/lib/auth";
 import { describeActivity, formatShortDate } from "@/lib/dates/relative";
 import { enabledOAuthProviders, firstParam, type SearchParams } from "@/lib/oauth-providers";
+import { getPreferences } from "@/lib/preferences";
 import { requireUser } from "@/lib/session";
 import { describeUserAgent } from "@/lib/user-agent";
 
@@ -25,10 +27,11 @@ export default async function AccountSettingsPage({
   const requestHeaders = await headers();
   const reopenDelete = firstParam((await searchParams).delete) === "1";
 
-  const [accounts, rawSessions, usage] = await Promise.all([
+  const [accounts, rawSessions, usage, preferences] = await Promise.all([
     auth.api.listUserAccounts({ headers: requestHeaders }),
     listUserSessions(user.id),
     storageUsage(user.id),
+    getPreferences(user.id),
   ]);
 
   const now = new Date();
@@ -73,6 +76,10 @@ export default async function AccountSettingsPage({
           linked={linked}
           available={enabledOAuthProviders()}
         />
+      </SettingsSection>
+
+      <SettingsSection title="Notifications by email">
+        <MentionEmailSetting initial={preferences.emailOnMention} />
       </SettingsSection>
 
       {usage.available ? (

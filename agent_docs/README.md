@@ -38,6 +38,7 @@ Add one line per feature when you create its file. Keep it sorted by phase, then
 | Templates                             | V3    | In progress                    | [templates_v3.md](templates_v3.md)                                               |
 | Permissions and sharing               | V3    | Done (flag off)                | [permissions-and-sharing_v3.md](permissions-and-sharing_v3.md)                   |
 | Real-time collaboration               | V3    | Done (needs a long-lived host) | [realtime-collaboration_v3.md](realtime-collaboration_v3.md)                     |
+| Comments and mentions                 | V3    | Done (migrations not on prod)  | [comments-and-mentions_v3.md](comments-and-mentions_v3.md)                       |
 
 Status is `Done` or `In progress`.
 

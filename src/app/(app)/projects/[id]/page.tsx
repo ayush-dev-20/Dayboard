@@ -12,6 +12,8 @@ import { TaskContextProvider } from "@/components/tasks/task-context";
 import { NotesCollection, TasksCollection, TodosCollection } from "@/components/views/collections";
 import { listCanvases } from "@/db/queries/canvases";
 import { getProjectDetail } from "@/db/queries/projects";
+import { getTaskDetail } from "@/db/queries/tasks";
+import { TaskDetailSheet } from "@/components/tasks/task-detail-sheet";
 import { getViews, loadViewItems } from "@/db/queries/views";
 import type { SearchParams } from "@/lib/oauth-providers";
 import { projectProgress } from "@/lib/projects/progress";
@@ -69,7 +71,23 @@ export default async function ProjectPage({
 
   // The same saved views as everywhere, each limited to this project (feature doc §5). A view id in
   // the URL names the collection it belongs to; the others use the last view used on this device.
-  const requested = parseTasksParams(await searchParams).viewId;
+  const query = parseTasksParams(await searchParams);
+  const requested = query.viewId;
+  // A task opened beside the project (`?task=`): the owner's full panel, or a collaborator's read-and-comment view.
+  let openTask: {
+    detail: NonNullable<Awaited<ReturnType<typeof getTaskDetail>>>;
+    role: typeof access.role;
+  } | null = null;
+  if (query.taskId) {
+    const taskAccess = await readAccessFor(user.id, "TASK", query.taskId);
+    const found = taskAccess ? await getTaskDetail(taskAccess.ownerId, query.taskId) : null;
+    if (taskAccess && found && found.project?.id === id)
+      openTask = {
+        role: taskAccess.role,
+        detail:
+          taskAccess.role === "OWNER" ? found : { ...found, notes: [], canvases: [], tags: [] },
+      };
+  }
   const jar = await cookies();
   const [taskViews, todoViews, noteViews] = await Promise.all([
     getViews(user.id, "TASKS"),
@@ -129,7 +147,7 @@ export default async function ProjectPage({
                   items={taskItems as ViewTask[]}
                   params={parseTasksParams({})}
                   counts={{ open: detail.openTasks.length, done: detail.completedTaskCount }}
-                  selectedId={null}
+                  selectedId={openTask?.detail.id ?? null}
                 />
               </section>
             ) : null}
@@ -192,6 +210,7 @@ export default async function ProjectPage({
         )}
         <AttachmentsSection ownerType="PROJECT" ownerId={project.id} className="mt-10" />
       </PageContainer>
+      {openTask ? <TaskDetailSheet detail={openTask.detail} role={openTask.role} /> : null}
     </TaskContextProvider>
   );
 }

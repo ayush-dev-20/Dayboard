@@ -4,6 +4,7 @@ export * from "./auth";
 export * from "./calendar";
 export * from "./canvases";
 export * from "./collab";
+export * from "./comments";
 export * from "./templates";
 export * from "./sharing";
 export * from "./enums";

@@ -22,6 +22,7 @@ import {
   Strikethrough,
   Underline as UnderlineIcon,
   Undo2,
+  MessageSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { openSlashMenu } from "./blocks/slash-menu";
+import { blockOfSelection } from "./blocks/block-comments";
+import { hasBlockComments, startBlockComment } from "./blocks/block-comments-start";
 import { useDictation, useDictationSupported } from "./use-dictation";
 import { WritingHelpMenu, type HelpMode } from "./ai-selection-menu";
 import { isAllowedLink } from "@/lib/editor/schema";
@@ -535,6 +538,15 @@ export function SelectionMenu({
       >
         <Code className={icon} strokeWidth={1.5} aria-hidden />
       </ToolButton>
+      {hasBlockComments(editor) ? (
+        <ToolButton
+          label="Comment"
+          active={false}
+          onClick={() => startBlockComment(editor, blockOfSelection(editor))}
+        >
+          <MessageSquare className={icon} strokeWidth={1.5} aria-hidden />
+        </ToolButton>
+      ) : null}
       {writingHelp ? (
         <>
           <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden />

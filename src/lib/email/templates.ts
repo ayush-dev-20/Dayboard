@@ -201,3 +201,30 @@ export function shareInvitationMessage(opts: {
     text: plain([line], opts.url, footnote),
   };
 }
+
+/** A mention email names the person and the kind of item only: no comment text and no title (V3 feature 06 §4). */
+export function mentionMessage(opts: {
+  to: string;
+  actorName: string;
+  kind: "note" | "task";
+  url: string;
+}): EmailMessage {
+  const who = escapeHtml(opts.actorName);
+  const line = `${opts.actorName} mentioned you in a comment on a ${opts.kind}.`;
+  const footnote =
+    "You get this because you chose to be emailed when someone mentions you. You can turn it off in Settings, under Account.";
+  return {
+    template: "mention",
+    to: opts.to,
+    subject: `${opts.actorName} mentioned you on Dayboard`,
+    link: opts.url,
+    html: layout({
+      heading: "You were mentioned",
+      paragraphs: [`${who} mentioned you in a comment on a ${opts.kind}.`],
+      cta: "View comment",
+      link: opts.url,
+      footnote,
+    }),
+    text: plain([line], opts.url, footnote),
+  };
+}

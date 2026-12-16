@@ -10,7 +10,15 @@ import { TaskDetail } from "./task-detail";
 import { PageContainer } from "@/components/layout/page-container";
 
 /** The full-page view used below 1024px (and by direct links). */
-export function TaskDetailPage({ detail }: { detail: TaskDetailDTO }) {
+export function TaskDetailPage({
+  detail,
+  role,
+  focusCommentId,
+}: {
+  detail: TaskDetailDTO;
+  role?: "OWNER" | "EDITOR" | "COMMENTER" | "VIEWER";
+  focusCommentId?: string | null;
+}) {
   const router = useRouter();
   useEffect(() => rememberOpened("task", detail.id), [detail.id]);
 
@@ -23,7 +31,13 @@ export function TaskDetailPage({ detail }: { detail: TaskDetailDTO }) {
         <ArrowLeft className="size-4" strokeWidth={1.5} aria-hidden /> Tasks
       </Link>
       <h1 className="sr-only">Task</h1>
-      <TaskDetail detail={detail} variant="page" onClose={() => router.push("/tasks")} />
+      <TaskDetail
+        detail={detail}
+        variant="page"
+        role={role}
+        focusCommentId={focusCommentId}
+        onClose={() => router.push("/tasks")}
+      />
     </PageContainer>
   );
 }

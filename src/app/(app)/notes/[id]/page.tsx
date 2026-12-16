@@ -13,11 +13,20 @@ import { idSchema } from "@/lib/validations/tasks";
 
 export const metadata: Metadata = { title: "Note" };
 
-export default async function NotePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function NotePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const user = await requireUser({ redirect: true });
   const { id } = await params;
   // A malformed id and someone else's id both look like any other missing page.
   if (!idSchema.safeParse(id).success) notFound();
+  const rawComment = (await searchParams).comment;
+  const comment =
+    typeof rawComment === "string" && idSchema.safeParse(rawComment).success ? rawComment : null;
 
   // The owner's rows, read through the person's access (V3 feature 04). Backlinks stay the owner's own: what links here
   // may be in notes nobody shared.
@@ -43,6 +52,7 @@ export default async function NotePage({ params }: { params: Promise<{ id: strin
         note={note}
         backlinks={backlinks}
         access={share}
+        focusCommentId={comment}
         collab={live ? { enabled: true, user: { id: user.id, name: user.name } } : undefined}
       />
     </>

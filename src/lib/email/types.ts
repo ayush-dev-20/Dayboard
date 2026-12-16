@@ -1,5 +1,10 @@
 export type EmailTemplate =
-  "verify-email" | "reset-password" | "magic-link" | "change-email" | "share-invitation";
+  | "verify-email"
+  | "reset-password"
+  | "magic-link"
+  | "change-email"
+  | "share-invitation"
+  | "mention";
 
 export type EmailMessage = {
   template: EmailTemplate;

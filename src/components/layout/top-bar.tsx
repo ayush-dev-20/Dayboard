@@ -14,6 +14,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { OfflineIndicator } from "@/components/layout/offline-indicator";
+import { NotificationBell } from "@/components/notifications/notification-bell";
 import { AccountMenu } from "./account-menu";
 import { isNoteEditorPath, pageTitleFor } from "./nav-items";
 import { SidebarNav } from "./sidebar-nav";
@@ -85,6 +86,8 @@ export function TopBar({ name, email }: Props) {
       >
         <Plus className="size-4" strokeWidth={1.5} aria-hidden /> Quick capture
       </button>
+
+      <NotificationBell />
 
       {/* On desktop the account lives at the bottom of the sidebar. */}
       <div className="lg:hidden">

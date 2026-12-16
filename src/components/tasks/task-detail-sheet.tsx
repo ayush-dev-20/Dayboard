@@ -25,7 +25,14 @@ const iconButton =
  * back one level (expanded → docked) and then closes it, returning focus to the task's row. On
  * narrow screens the same address redirects to the full-page view.
  */
-export function TaskDetailSheet({ detail }: { detail: TaskDetailDTO }) {
+export function TaskDetailSheet({
+  detail,
+  role,
+}: {
+  detail: TaskDetailDTO;
+  /** The person's role when the task is someone else's (a shared project); the owner when left out. */
+  role?: "OWNER" | "EDITOR" | "COMMENTER" | "VIEWER";
+}) {
   const router = useRouter();
   const close = useCloseTask();
   const panel = useRef<HTMLElement>(null);
@@ -120,6 +127,7 @@ export function TaskDetailSheet({ detail }: { detail: TaskDetailDTO }) {
             key={detail.id}
             detail={detail}
             variant="sheet"
+            role={role}
             onClose={closeAndRestoreFocus}
             controls={controls}
           />
