@@ -21,6 +21,7 @@ const MORE_LINKS = NAV_ITEMS.filter((item) =>
     "/shared",
     "/templates",
     "/assistant",
+    "/automations",
     "/search",
     "/trash",
     "/settings",

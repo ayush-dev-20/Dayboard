@@ -10,6 +10,7 @@ const PROTECTED_PREFIXES = [
   "/canvases",
   "/projects",
   "/templates",
+  "/automations",
   "/search",
   "/trash",
   "/settings",

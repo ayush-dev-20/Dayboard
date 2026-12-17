@@ -75,6 +75,8 @@ const GAPS = new Set([
   "tags.ts:deleteTag",
   "tags.ts:setTaskTags",
   "tags.ts:setNoteTags",
+  // Adds one tag for an automation (V3 feature 08); tags are a known gap like the two above.
+  "tags.ts:addTagToItem",
   // Writes its task through createTask (logged), but also writes the inbox row and the task-note link.
   "tasks.ts:createTasksBatch",
   "today.ts:setFocusTask",

@@ -1,5 +1,6 @@
 export * from "./ai";
 export * from "./attachments";
+export * from "./automations";
 export * from "./auth";
 export * from "./calendar";
 export * from "./canvases";

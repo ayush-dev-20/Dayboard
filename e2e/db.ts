@@ -1101,3 +1101,27 @@ export async function eventsFor(userId: string, type?: string) {
     where owner_id = ${userId} and (${type ?? null}::text is null or type = ${type ?? null})
     order by seq`;
 }
+
+// ---- Automations (V3 feature 08) -------------------------------------------------------------------------------------
+
+/** Makes the event and automation schedules due now, so the next tick runs them without waiting for their cadence. */
+export async function makeAutomationSchedulesDue() {
+  await sql`update job_schedules set next_run_at = now() where name in ('events.process', 'automation.scan')`;
+}
+
+export async function automationRunsFor(userId: string) {
+  return sql<
+    {
+      id: string;
+      status: string;
+      skip_reason: string | null;
+      error_code: string | null;
+      summary: string | null;
+      automation_version: number;
+    }[]
+  >`select id, status, skip_reason, error_code, summary, automation_version from automation_runs where user_id = ${userId} order by created_at`;
+}
+
+export async function softDeleteProject(projectId: string) {
+  await sql`update projects set deleted_at = now() where id = ${projectId}`;
+}

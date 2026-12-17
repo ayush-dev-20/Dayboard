@@ -122,3 +122,22 @@ export async function setNoteTags(
   });
   return tagsOf(db, userId, tagIds);
 }
+
+/** Adds one tag to a task or a note and keeps the tags it already has. Safe to repeat (automations, V3 feature 08). */
+export async function addTagToItem(
+  userId: string,
+  itemType: "task" | "note",
+  itemId: string,
+  tagId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await assertOwnedTags(tx, userId, [tagId]);
+    if (itemType === "task") {
+      await assertOwnedTask(tx, userId, itemId);
+      await tx.insert(taskTags).values({ taskId: itemId, tagId, userId }).onConflictDoNothing();
+    } else {
+      await assertOwnedNote(tx, userId, itemId);
+      await tx.insert(noteTags).values({ noteId: itemId, tagId, userId }).onConflictDoNothing();
+    }
+  });
+}

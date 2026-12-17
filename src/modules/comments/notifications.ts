@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
+  automations,
   commentThreads,
   comments,
   notes,
@@ -24,7 +25,7 @@ import { peopleWithAccess } from "@/modules/permissions/editors";
 
 type Executor = Pick<typeof db, "select" | "insert" | "update" | "delete" | "execute">;
 type Target = "NOTE" | "TASK";
-type Resource = Target | "PROJECT";
+type Resource = Target | "PROJECT" | "AUTOMATION";
 
 export type NotificationKind =
   | "COMMENT_MENTION"
@@ -32,7 +33,10 @@ export type NotificationKind =
   | "COMMENT_ON_YOUR_ITEM"
   | "SHARE_INVITE"
   | "SHARE_ROLE_CHANGED"
-  | "SHARE_REMOVED";
+  | "SHARE_REMOVED"
+  | "AUTOMATION_NOTIFY"
+  | "AUTOMATION_APPROVAL"
+  | "AUTOMATION_DISABLED";
 
 const STRENGTH: Record<string, number> = {
   COMMENT_MENTION: 3,
@@ -243,6 +247,22 @@ export async function listNotifications(
     // An invitation opens the Shared page, where it is answered; it names no title.
     if (row.kind === "SHARE_INVITE") {
       out.push({ ...base, title: null, available: true, href: "/shared" });
+      continue;
+    }
+    // An automation's own notices (V3 feature 08): the name is loaded fresh, and a deleted automation reads "No longer available".
+    if (type === "AUTOMATION") {
+      const [a] = await db
+        .select({ name: automations.name, deletedAt: automations.deletedAt })
+        .from(automations)
+        .where(and(eq(automations.id, row.resourceId), eq(automations.userId, userId)));
+      const live = a && !a.deletedAt;
+      const tab = row.kind === "AUTOMATION_APPROVAL" ? "?tab=approvals" : "";
+      out.push({
+        ...base,
+        title: live ? a.name : null,
+        available: Boolean(live),
+        href: live ? `/automations${tab}` : null,
+      });
       continue;
     }
     const access = await resolveAccess(userId, type, row.resourceId);

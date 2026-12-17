@@ -15,6 +15,13 @@ const POLL_MS = 60_000;
 /** One line for a notification, from its kind and the (access-checked) title. Never comment text. */
 export function describeNotification(n: NotificationDTO): string {
   const who = n.actorName ?? "Someone";
+  if (n.resourceType === "AUTOMATION") {
+    const name = n.title ? `“${n.title}”` : "An automation";
+    if (!n.available) return "An automation: no longer available";
+    if (n.kind === "AUTOMATION_APPROVAL") return `${name} is waiting for your approval`;
+    if (n.kind === "AUTOMATION_DISABLED") return `${name} was turned off`;
+    return `${name} has something for you`;
+  }
   const kind =
     n.resourceType === "PROJECT" ? "project" : n.resourceType === "NOTE" ? "note" : "task";
   if (!n.available && n.kind !== "SHARE_INVITE") return `${who}: no longer available`;
@@ -32,6 +39,8 @@ export function describeNotification(n: NotificationDTO): string {
       return `${who} changed your access to ${title}`;
     case "SHARE_REMOVED":
       return `${who} removed your access to ${title}`;
+    default:
+      return `${who}: ${title}`;
   }
 }
 

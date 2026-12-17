@@ -218,6 +218,13 @@
       "when": 1797491416661,
       "tag": "0030_domain_events_and_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797496530319,
+      "tag": "0031_automation_engine",
+      "breakpoints": true
     }
   ]
 }

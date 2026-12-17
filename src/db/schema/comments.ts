@@ -17,6 +17,9 @@ export const NOTIFICATION_KINDS = [
   "SHARE_INVITE",
   "SHARE_ROLE_CHANGED",
   "SHARE_REMOVED",
+  "AUTOMATION_NOTIFY",
+  "AUTOMATION_APPROVAL",
+  "AUTOMATION_DISABLED",
 ] as const;
 
 const list = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));

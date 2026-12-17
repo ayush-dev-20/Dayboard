@@ -40,6 +40,7 @@ Add one line per feature when you create its file. Keep it sorted by phase, then
 | Real-time collaboration               | V3    | Done (needs a long-lived host) | [realtime-collaboration_v3.md](realtime-collaboration_v3.md)                     |
 | Comments and mentions                 | V3    | Done                           | [comments-and-mentions_v3.md](comments-and-mentions_v3.md)                       |
 | Domain events and outbox              | V3    | Done                           | [domain-events-and-outbox_v3.md](domain-events-and-outbox_v3.md)                 |
+| Automation engine                     | V3    | Done                           | [automation-engine_v3.md](automation-engine_v3.md)                               |
 | Note export (Markdown, PDF)           | V3    | Done                           | [note-export_v3.md](note-export_v3.md)                                           |
 
 Status is `Done` or `In progress`.

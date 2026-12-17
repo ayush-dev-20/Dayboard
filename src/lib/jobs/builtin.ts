@@ -10,6 +10,7 @@ import { ensureVoiceHandlers } from "@/lib/voice/handlers";
 import { ensureReviewHandlers } from "@/lib/review/handlers";
 import { ensureNotificationHandlers } from "@/lib/notifications/handlers";
 import { ensureEventHandlers } from "@/modules/events/handlers";
+import { ensureAutomationHandlers } from "@/modules/automations/handlers";
 
 // The job types this release ships (V2 feature 08 §5). Later features register theirs in their own modules.
 // Each entry point calls `ensureBuiltinHandlers` once before it runs jobs.
@@ -31,6 +32,8 @@ export function ensureBuiltinHandlers(): void {
   ensureNotificationHandlers();
   // The domain event dispatcher and its retention job (V3 feature 07) live in their own module.
   ensureEventHandlers();
+  // Automation matching, runs and the schedule scan (V3 feature 08) live in their own module.
+  ensureAutomationHandlers();
   if (!findHandler("system.ping")) {
     registerHandler({
       type: "system.ping",

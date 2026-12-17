@@ -14,6 +14,7 @@ import {
   Sun,
   Trash2,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -38,6 +39,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/templates", label: "Templates", icon: LayoutTemplate },
   // The workspace assistant (V2 feature 11): shown only while AI is on. Speech bubble, never a sparkle.
   { href: "/assistant", label: "Assistant", icon: MessageCircle },
+  // Automations (V3 feature 08): WHEN / IF / THEN workflows with a preview, a test and a run history.
+  { href: "/automations", label: "Automations", icon: Workflow },
   { href: "/search", label: "Search", icon: Search },
   { href: "/trash", label: "Trash", icon: Trash2 },
   { href: "/settings", label: "Settings", icon: SlidersHorizontal },
@@ -62,6 +65,7 @@ export const NAV_GROUPS: readonly { label: string | null; items: readonly NavIte
       "/assistant",
     ),
   },
+  { label: "Automate", items: itemsFor("/automations") },
   { label: null, items: itemsFor("/search", "/trash", "/settings") },
 ];
 
@@ -87,6 +91,7 @@ const MORE_PREFIXES = [
   "/shared",
   "/templates",
   "/assistant",
+  "/automations",
   "/search",
   "/trash",
   "/settings",

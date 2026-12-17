@@ -2,6 +2,35 @@
 
 > **Build position: eighth V3 feature** (V3 plan phase 6). Depends on feature 07 (events), and through it on the worker (V2 feature 08). It also introduces the **approvals** that the agent runtime (09) reuses. Behaviour is in V3 product spec §10 (Automation). Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-17)
+
+Checked against the code and `agent_docs/` before building. Where this table disagrees with the sections below, **this table wins**. Rows marked "mine" are my calls, open to a veto.
+
+| Spec says | Codebase reality | Resolution |
+|---|---|---|
+| "Depends on feature 07 and the worker" | Both built: `domain_events`, `registerConsumer`, `events.process` every 15 s, `causedBy()` (`agent_docs/domain-events-and-outbox_v3.md`); jobs, scheduler, tick mode (ADR 0009). | ✅ Build on them. `automation.match` is the first consumer; `automation.triggered` was kept in the catalogue for this. |
+| "`automation.match` ignores automations whose id equals the event's `source`" | A consumer's own writes carry `source = CONSUMER:<name>`. Actions run later, in the `automation.run` job, not in the consumer. | ✅ The executor wraps every action in `withEventContext(causedBy(event, "AUTOMATION:{id}"))`, so created items carry `AUTOMATION:{id}`, `causation_id` and `depth + 1`; a manual or schedule run starts at depth 1. The matcher skips an event whose source is `AUTOMATION:{thisId}`. |
+| Notifications: "feature 06's notification table (for notify me)" | `notifications.kind` is a checked list of six comment/share kinds; every row has `resource_type` and `resource_id`; the list code (`src/modules/comments/notifications.ts`) knows NOTE, TASK, PROJECT only. | ✅ Three new kinds (`AUTOMATION_NOTIFY`, `AUTOMATION_APPROVAL`, `AUTOMATION_DISABLED`) with `resource_type = AUTOMATION`; the list loads the automation's name fresh and links to it. The check is widened by migration. |
+| `audit_log` "widened with AUTOMATION" | `audit_log.source` is a check of five values; `proposal_id` is unique per person. | ✅ Widen to six. One audit row per run that changed something: ids and counts only, `proposal_id = automation:{runId}`. |
+| Placeholders `{{task.title}}`, `{{task.project}}`, `{{date}}`, `{{day}}` "the same plain-text replacement as templates" | Feature 03's placeholders are `{{date}}`, `{{day}}`, `{{time}}`, `{{title}}` and have no task context (`src/lib/templates/placeholders.ts`). Two vocabularies would clash on `{{date}}`. | ✅ Automation fields (title, project) use the spec's four, built on the same rules (plain text, a function replacement, nothing becomes markup, 200 characters per value, control characters removed). `{{date}}` and `{{day}}` give the same words as the templates'. The template's own text keeps feature 03's placeholders, filled once when the note is made (`{{title}}` = the new note's title). `{{task.*}}` is allowed only where there is a task. (mine) |
+| "Add a tag … Move to a project … Set the due date" | `setTaskTags` / `setNoteTags` replace the whole set. `assignToProject` and `updateTask` exist; `updateTask` emits `task.due_changed` (feature 07). | ✅ A small add-only `addTagToItem` next to them (insert, do nothing on conflict). The others are called as they are. |
+| "Create a note from a template" | `createNoteFromTemplate` takes preferences, always uses the template's title pattern and cannot take a transaction. | ✅ The action loads the template (owner, usable) and calls `createNote(…, tx)` itself with the pattern or the automation's own title, so the note and its effect row share one transaction. No change to feature 03's code. (mine) |
+| "Conditions: … due date is within N days" | Not defined: overdue? | ✅ From today through today + N in the person's day, overdue excluded (use a priority or title rule for those). (mine) |
+| "Schedule and manual triggers have no subject, so only project-independent conditions apply" | All five conditions read the subject item. | ✅ A schedule automation has no conditions and no subject actions (checked at save). A manual one may have both, and then **needs a subject** when run (the UI asks for one). Actions that create something (note, task, notify) work without one. (mine) |
+| Tables: `automations`, `automation_runs`, `automation_run_steps`, `automation_effects`, `approval_requests` | `previewed_version` is used by `setAutomationEnabled` but is in no table. A queued run must not change under an edit. Retries need to resume the same plan. | ✅ Extra columns: `automations.previewed_version`, `next_run_at` (schedule scan is one indexed query), `consecutive_failures`; `automation_runs.definition` (a snapshot of trigger, conditions and actions taken at match time), `subject_type`, `subject_id`. (mine) |
+| "A retryable failure retries from the first unfinished step, up to 3 times with back-off" | The job runner already retries with back-off and records attempts. | ✅ The run's job is enqueued with 4 attempts; `retry_count` is the attempt number. When attempts run out the handler marks the run `FAILED` itself (the job then succeeds), so a run never stays `RUNNING`. |
+| "Missed windows are not replayed more than 1 hour late" | On Vercel the GitHub cron ticks every 2 to 5 hours (`background-worker-and-jobs_v2.md`). | ⚠️ Honest limit: on the current host most scheduled runs would be `SKIPPED` (`MISSED_WINDOW`). Event-triggered automations are delayed by the tick, not lost. A worker host or a real cron (cron-job.org every minute) fixes both. Documented, not hidden in the UI: the run history says why. |
+| New sidebar group **Automate**; command menu entries "in feature 11"; "or runs it from the command menu" | Sidebar groups are Plan, Library and one with no label; no feature 11 command entries exist. | ✅ Add the group with **Automations**, and it appears in More on a phone. Running from the command menu waits for the command-center feature. |
+| UI: selects, checkboxes, tabs | Only `NativeSelect`, `Switch`, `SegmentedControl`, `Input`, `Field`, `Dialog`, `Sheet` exist; shadcn is the only library. | ✅ Use those. A checkbox is a native input styled like the existing ones. |
+| ADR 0021 | Free. | ✅ ADR 0021 before building. |
+| "Packages: none" | True. | ✅ |
+
+**Blast radius:** 5 existing files change (`notifications` schema and list code, `audit_log` check, `builtin.ts`, nav items, `tags.ts`). No existing consumer is affected.
+
+**Reuse (do not rebuild):** `registerConsumer`, `causedBy`, `withEventContext` (`src/modules/events/`), `enqueue` and `registerHandler` (`src/lib/jobs/`), `createTask`, `createNote`, `updateTask`, `assignToProject` (`src/db/mutations/`), `applyPlaceholders`/`applyToTitle` rules (`src/lib/templates/placeholders.ts`), `isUsableTemplateDoc`, `dueInstant`, `nextMondayOf`, `getUserToday`, `getDayPrefs`, `auditLog`, the notifications table and bell, `PageContainer`/`PageHeader`/`EmptyState`.
+
+---
+
 ## 1. Scope
 
 - A person defines **WHEN / IF / THEN** workflows: one trigger, up to five conditions, up to five actions.
@@ -174,16 +203,16 @@ Forms use real labels and fieldsets; status is text with an icon; the preview se
 
 ## 9. Definition of done
 
-- [ ] ADR 0021 written before building: the workflow model, the fixed registry of triggers and actions, idempotent effects, approvals, loop and rate protection
-- [ ] A person can build, preview, test, turn on, edit, disable and delete an automation; editing turns it off until re-previewed
-- [ ] Each event or window produces at most one run, and each effect happens once, also under retries and with several workers
-- [ ] Approvals pause and resume runs, and a step cannot run without a matching approval
-- [ ] Loops and runaway automations are stopped and the owner is told
-- [ ] Runs show status, time, duration, steps, failures, retries and approval waits, and failures say what to do
-- [ ] Only the owner's own data can be touched; nothing destructive or external exists in this release
-- [ ] Axe passes; the builder works at 360 px
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/automation-engine_v3.md` written and indexed; an "As built" section here lists every deviation
+- [x] ADR 0021 written before building: the workflow model, the fixed registry of triggers and actions, idempotent effects, approvals, loop and rate protection
+- [x] A person can build, preview, test, turn on, edit, disable and delete an automation; editing turns it off until re-previewed
+- [x] Each event or window produces at most one run, and each effect happens once, also under retries and with several workers
+- [x] Approvals pause and resume runs, and a step cannot run without a matching approval
+- [x] Loops and runaway automations are stopped and the owner is told
+- [x] Runs show status, time, duration, steps, failures, retries and approval waits, and failures say what to do
+- [x] Only the owner's own data can be touched; nothing destructive or external exists in this release
+- [x] Axe passes; the builder works at 360 px
+- [x] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
+- [x] `agent_docs/automation-engine_v3.md` written and indexed; an "As built" section here lists every deviation
 
 ---
 
@@ -195,3 +224,24 @@ Forms use real labels and fieldsets; status is text with an icon; the preview se
 - AI-written automations ("describe it and I'll build it") and AI steps inside a workflow (feature 09 is the AI route).
 - Sharing automations; a gallery of templates.
 - Automations that act across several people's data.
+
+---
+
+## 11. As built (2026-12-17)
+
+Everything in §0 was built as resolved there. Beyond that, these are the deviations and choices a later reader needs:
+
+- **Migration `0031`** adds the five tables, the two widened checks and the `automation.scan` schedule. It is applied to dev and test; **production waits for the owner's word.**
+- **Run from the command menu** is not built (feature 11 does not exist). **Run now** is in the builder, for manual automations only. Event-triggered ones are tried with **Test**.
+- **Notify me** sends a fixed-form notification ("“Name” has something for you") that links to the automation. The spec said "a short fixed-form message"; the notification table holds no text by design (feature 06), so there is one fixed form.
+- **Create a note** takes the project as a choice (none, the item's project, or one project) instead of a placeholder, because a project is an id, not text. The placeholders work in the title.
+- **Test** is a dry run on a recent task or note the person picks; with none it checks the settings and says the conditions were not checked. **Preview** is the sentence; for a saved automation, showing it records `previewed_version`, which is what lets it be turned on (the list's switch asks the person to open the builder first if the current version was never shown).
+- **The matcher makes a run for every matching event**, then the run checks the conditions, so Activity shows *why* a run was skipped (the spec's E2E 2). Only runs that passed their conditions count toward the rate caps.
+- **Depth:** an event already at depth 3 makes a `SKIPPED / DEPTH_LIMIT` run instead of acting, so a chain ends visibly, with no item created at the last hop.
+- **Retry** resumes the same run at its first unfinished step. If the automation was edited since, the edit is used only when the steps already done are unchanged and the number of steps is the same; otherwise the person is asked to run it again.
+- **Approval items** (`approval_requests.items`) hold the dry-run sentence (a title can appear), shown only to the owner on their Approvals tab. Run steps, summaries, audit rows, events and notifications hold none.
+- **Cancel** is offered on queued and waiting runs; a run that is running finishes.
+- **The existing sync change-log coverage test** lists `tags.ts:addTagToItem` among the known gaps, like the other tag writers.
+- **Production hosting:** see the agent doc. Scheduled automations are mostly skipped while the only scheduler is the 2 to 5 hour GitHub cron.
+- **Verified:** unit 26 new, integration 27 new (full suite 814 pass), E2E 9 new. Lint, typecheck clean.
+
