@@ -12,6 +12,7 @@ import { explainReasons } from "@/lib/ai/assistant/reasons";
 import { NOTHING_FOUND_TEXT, type AskSource } from "@/lib/ai/types";
 import { cn } from "@/lib/utils";
 import { ProposalCard } from "./proposal-card";
+import { RememberThis } from "./remember-this";
 import type { StoredMessage, StoredProposal } from "./threads";
 
 // One message of the thread (V2 feature 11 §6): the person's words as plain text; the assistant's
@@ -59,6 +60,8 @@ type AnswerProps = {
   tools: string[];
   streaming: boolean;
   proposals: StoredProposal[];
+  /** The memories this answer used (ids). */
+  memoryIds?: string[];
   failure?: StoredMessage["failure"];
   stopped?: boolean;
   /** Retry is offered on the newest answer only. */
@@ -78,6 +81,9 @@ export function AnswerView(props: AnswerProps) {
         <p role="status" className="type-body-md">
           {NOTHING_FOUND_TEXT}
         </p>
+        {props.memoryIds && props.memoryIds.length > 0 ? (
+          <UsedMemories ids={props.memoryIds} />
+        ) : null}
       </div>
     );
   }
@@ -103,8 +109,17 @@ export function AnswerView(props: AnswerProps) {
             ) : null}
           </div>
           {sources.length > 0 ? <SourceList sources={sources} /> : null}
+          {props.memoryIds && props.memoryIds.length > 0 ? (
+            <UsedMemories ids={props.memoryIds} />
+          ) : null}
           {stopped ? <p className="mt-2 type-body-sm text-muted-foreground">Stopped.</p> : null}
         </GrowingAiPanel>
+      ) : null}
+
+      {props.message && !streaming && !failure && text.trim() !== "" ? (
+        <div className="-mt-1">
+          <RememberThis text={text} />
+        </div>
       ) : null}
 
       {props.message && props.proposals.length > 0
@@ -133,6 +148,17 @@ export function AnswerView(props: AnswerProps) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** "Used 3 memories", a link to those entries on the Memory page (V3 feature 10 §6). */
+function UsedMemories({ ids }: { ids: string[] }) {
+  return (
+    <p className="mt-3 type-body-sm text-muted-foreground" data-testid="used-memories">
+      <Link href={`/settings/memory?ids=${ids.join(",")}`} className="text-primary underline">
+        Used {ids.length} {ids.length === 1 ? "memory" : "memories"}
+      </Link>
+    </p>
   );
 }
 
@@ -206,10 +232,11 @@ function SourceRow({ source }: { source: AskSource }) {
 /** The person's own message: plain text, no panel, no label. */
 export function UserMessage({ text }: { text: string }) {
   return (
-    <div className="flex justify-end" data-testid="user-message">
+    <div className="flex flex-col items-end" data-testid="user-message">
       <p className="max-w-[85%] rounded-lg bg-secondary px-3 py-2 type-body-md whitespace-pre-wrap">
         {text}
       </p>
+      <RememberThis text={text} />
     </div>
   );
 }

@@ -65,6 +65,8 @@ export const aiFeatureEnum = pgEnum("ai_feature", [
   "REFINE_DIAGRAM",
   // V3 feature 09: one "Do this for me" run.
   "AGENT_RUN",
+  // V3 feature 10: "Suggest memories from this note" (one AI action).
+  "MEMORY_SUGGEST",
 ]);
 
 export const aiUsageStatusEnum = pgEnum("ai_usage_status", [

@@ -240,6 +240,7 @@ export async function runAgentRun(
       timezone: prefs.timezone,
       scoped: scoped !== null,
       maxSteps: env.AGENT_MAX_STEPS,
+      memory: tools.some((t) => t.name === "getMemories"),
     }),
     messages: [{ role: "user", text: agentPrompt(run.goal, contextBlocks) }],
     tools: assistantTools,

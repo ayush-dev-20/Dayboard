@@ -90,6 +90,8 @@ export function stepLabel(step: {
       return `Found ${plural(s.found ?? 0, "task")}`;
     case "listJournalEntries":
       return `Looked at ${plural(s.found ?? 0, "journal entry", "journal entries")}`;
+    case "getMemories":
+      return `Used ${plural(s.found ?? 0, "memory", "memories")}`;
     case "getCalendar":
       return s.titlesHidden
         ? `Checked your calendar: ${plural(s.found ?? 0, "busy time")}`
@@ -117,6 +119,8 @@ export function stepProgressLabel(toolName: string | null, kind: string): string
       return "Reading your journal";
     case "getCalendar":
       return "Checking your calendar";
+    case "getMemories":
+      return "Reading your memories";
     default:
       return "Working";
   }

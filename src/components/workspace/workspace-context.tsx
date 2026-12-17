@@ -21,6 +21,10 @@ export type WorkspaceValue = {
   assistantLauncher: boolean;
   /** "Do this for me" runs are available to this person (V3 feature 09): AI is on and so are agent runs. */
   agentEnabled: boolean;
+  /** V3 feature 10: the person turned memory on ("Remember this" is offered). */
+  memoryEnabled: boolean;
+  /** …and the person allowed "Suggest memories from this note". */
+  memorySuggestions: boolean;
   /** File storage is configured: attachments, image and file blocks are shown (feature 09). */
   filesEnabled: boolean;
   /** Voice capture is on: storage, a provider that takes audio, AI and the person's switch (feature 13). */
@@ -45,6 +49,8 @@ const WorkspaceContext = createContext<WorkspaceValue>({
   aiEnabled: false,
   assistantLauncher: true,
   agentEnabled: false,
+  memoryEnabled: false,
+  memorySuggestions: false,
   filesEnabled: false,
   voiceEnabled: false,
   canvases: [],

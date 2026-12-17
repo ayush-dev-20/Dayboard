@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
 import { describeItems, hrefFor, type ItemType } from "@/db/queries/assistant";
+import { memoryItems } from "@/db/schema/memory";
 import {
   agentPlans,
   agentRuns,
@@ -31,6 +32,8 @@ export type StepView = {
   label: string;
   /** What it looked at, with titles and links loaded now. */
   looked: { type: string; id: string; title: string; href: string; label?: string }[];
+  /** Memories the step used that are still kept (V3 feature 10); ids only, linked to the Memory page. */
+  memoryIds: string[];
   summary: StepSummary;
 };
 
@@ -155,6 +158,17 @@ export async function getRunSnapshot(
       )
     : [];
   const titleOf = new Map(described.map((d) => [`${d.type}:${d.id}`, d.title]));
+  const memoryRefs = refs.filter((r) => r.type === "memory").map((r) => r.id);
+  const keptMemories = new Set(
+    memoryRefs.length
+      ? (
+          await db
+            .select({ id: memoryItems.id })
+            .from(memoryItems)
+            .where(and(eq(memoryItems.userId, userId), inArray(memoryItems.id, memoryRefs)))
+        ).map((r) => r.id)
+      : [],
+  );
 
   const steps: StepView[] = stepRows.map((s) => {
     const summary = sanitizeSummary(s.summary);
@@ -183,6 +197,9 @@ export async function getRunSnapshot(
         ? stepProgressLabel(s.toolName, s.kind)
         : stepLabel({ kind: s.kind, toolName: s.toolName, status: s.status, summary }),
       looked,
+      memoryIds: (summary.refs ?? [])
+        .filter((r) => r.type === "memory" && keptMemories.has(r.id))
+        .map((r) => r.id),
       summary,
     };
   });

@@ -1,11 +1,11 @@
 import "server-only";
-import { calendarConnected, READ_TOOLS } from "./read";
+import { calendarConnected, memoryOn, READ_TOOLS } from "./read";
 import { STAGE_TOOLS } from "./stage";
 import { ALLOWED_APPROVAL, has, type AgentTool, type ToolContext, type ToolScope } from "./types";
 
 // The whole of what an agent can do (V3 feature 09 §2). There is no delete tool, no sharing tool, no automation tool, no tool that
-// sends anything outside the app and no database access. Memory (`getMemories`, feature 10) is not here because that feature
-// is not built: when it is, it is one more entry in READ_TOOLS, offered only while the person's memory is on.
+// sends anything outside the app and no database access. `getMemories` (feature 10) is a read tool offered only while the person's
+// memory is on (and, over MCP, only with the `memories:read` scope).
 
 export const ALL_TOOLS: readonly AgentTool[] = [...READ_TOOLS, ...STAGE_TOOLS];
 
@@ -58,10 +58,15 @@ export async function availableTools(input: {
   scopes: ReadonlySet<ToolScope> | null;
 }): Promise<AgentTool[]> {
   const out = ALL_TOOLS.filter((t) => offered(t, input.scopes));
-  if (out.some((t) => t.name === "getCalendar") && !(await calendarConnected(input.userId))) {
-    return out.filter((t) => t.name !== "getCalendar");
+  let result = out;
+  if (result.some((t) => t.name === "getCalendar") && !(await calendarConnected(input.userId))) {
+    result = result.filter((t) => t.name !== "getCalendar");
   }
-  return out;
+  // Memory is offered only while the person has it on (V3 feature 10).
+  if (result.some((t) => t.name === "getMemories") && !(await memoryOn(input.userId))) {
+    result = result.filter((t) => t.name !== "getMemories");
+  }
+  return result;
 }
 
 export { has };

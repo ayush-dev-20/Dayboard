@@ -177,6 +177,7 @@ export function AssistantChat({ variant, className }: Props) {
               tools={message.tools ?? []}
               streaming={false}
               proposals={message.proposals ?? []}
+              memoryIds={message.memoryIds}
               failure={message.failure}
               stopped={message.stopped}
               onRetry={
@@ -196,6 +197,7 @@ export function AssistantChat({ variant, className }: Props) {
             tools={live.tools}
             streaming
             proposals={[]}
+            memoryIds={live.memoryIds}
           />
         ) : null}
         {/* One calm announcement when an answer is complete (never per chunk). */}

@@ -1,3 +1,4 @@
+import { mockMemorySuggest } from "./mock-memory";
 import { env } from "@/lib/env";
 import {
   ProviderError,
@@ -439,6 +440,8 @@ function structured(feature: AIFeature, fixture: Obj): unknown {
       return classify(fixture);
     case "WEEKLY_REVIEW":
       return mockWeeklyReview(fixture as never);
+    case "MEMORY_SUGGEST":
+      return mockMemorySuggest(fixture as never);
     case "GENERATE_DIAGRAM":
       return mockDiagram(fixture as never);
     case "REFINE_DIAGRAM":

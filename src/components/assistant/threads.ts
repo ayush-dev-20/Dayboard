@@ -28,6 +28,8 @@ export type StoredMessage = {
   /** The tools used for this answer, in order (shows "Searched your workspace"). */
   tools?: string[];
   proposals?: StoredProposal[];
+  /** The memories the answer used (ids). Shown as "Used N memories"; a forgotten one no longer resolves. */
+  memoryIds?: string[];
   /** An answer that failed or was stopped part-way: kept so the person sees what arrived. */
   failure?: { code: string; message: string; retryAfterSeconds?: number };
   stopped?: boolean;

@@ -9,6 +9,7 @@ const TABS = [
   { href: "/settings/appearance", label: "Appearance", short: "Look" },
   { href: "/settings/productivity", label: "Productivity" },
   { href: "/settings/ai", label: "AI" },
+  { href: "/settings/memory", label: "Memory" },
   { href: "/settings/tags", label: "Tags" },
   { href: "/settings/notifications", label: "Notifications", short: "Alerts" },
   { href: "/settings/calendar", label: "Calendar" },

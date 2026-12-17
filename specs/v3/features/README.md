@@ -110,6 +110,7 @@ These V2 features are not done today (see `agent_docs/README.md`). V3 features t
 | 0023 | Account: device model, export format and ZIP library, deletion with grace period and ledger | 12 |
 | 0024 | Observability and topology: OpenTelemetry, Prometheus-format metrics, staging isolation, scaling stance | 13 |
 | 0025 | MCP server: SDK or hand-written layer, personal access tokens, stdio launcher, OAuth through Better Auth or not | 09 (slice D) |
+| 0030 | Memory controls: explicit memories in their own tables, used only where listed | 10 |
 
 Numbers 0006 to 0013 are reserved by the V2 docs and may still be unwritten; take the next free number if one of these is reached first.
 

@@ -25,6 +25,7 @@ export const GRANTABLE_SCOPES = [
   "comments:stage",
   "journal:read",
   "calendar:read",
+  "memories:read",
 ] as const satisfies readonly ToolScope[];
 export const DEFAULT_SCOPES: ToolScope[] = [
   "tasks:read",
@@ -41,6 +42,7 @@ export const SCOPE_TEXT: Record<(typeof GRANTABLE_SCOPES)[number], string> = {
   "comments:stage": "Propose comments",
   "journal:read": "Read journal entries",
   "calendar:read": "Read calendar events",
+  "memories:read": "Read the memories you chose to keep",
 };
 
 export const hashSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");

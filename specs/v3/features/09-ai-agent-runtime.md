@@ -332,4 +332,4 @@ Deviations and open items. The reality-check table in §0 holds the decisions ma
 - **A retry plans again** from the goal; apply resumes through effect keys.
 - **One `APPLY` step per apply attempt**; **one `AGENT_RUN` usage row per run**.
 - **MCP burst runs** carry a fixed goal line because `agent_runs.goal` is required; the client's words are never stored.
-- Production: migrations `0032` and `0033` are not applied.
+- Production: migrations `0032` and `0033` are applied (2026-12-17).

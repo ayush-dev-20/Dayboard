@@ -5,6 +5,7 @@ import { dedupeRefs } from "@/lib/ai/assistant/scope";
 import { blockFor, createAssistantTools } from "@/lib/ai/assistant/tools";
 import { filterCitations, verifyQuotes } from "@/lib/ai/context";
 import { aiRoute, ndjsonResponse, openGate } from "@/lib/ai/gate";
+import { memoryForAssistant } from "@/lib/ai/memory";
 import { assistantPrompt, assistantSystem } from "@/lib/ai/prompts";
 import { loadScope } from "@/db/queries/assistant";
 import { AppError } from "@/lib/errors";
@@ -47,7 +48,12 @@ export async function POST(request: Request) {
       text: m.role === "assistant" ? m.text.replace(OLD_CITATIONS, "") : m.text,
     }));
     const question = history.at(-1)!.text;
-    history[history.length - 1] = { role: "user", text: assistantPrompt(question, contextBlocks) };
+    // The memories the person chose to keep (feature 10): none unless memory is on, and only those that may be used.
+    const memory = await memoryForAssistant(ctx.user.id, question);
+    history[history.length - 1] = {
+      role: "user",
+      text: assistantPrompt(question, contextBlocks, memory.block),
+    };
 
     return ndjsonResponse(async (send) => {
       const session = runAssistantTurn({
@@ -56,6 +62,7 @@ export async function POST(request: Request) {
           today: ctx.today,
           timezone: ctx.timezone,
           scoped: scope !== null,
+          memory: memory.block !== null,
         }),
         messages: history,
         tools: createAssistantTools({
@@ -74,6 +81,9 @@ export async function POST(request: Request) {
         },
         signal: request.signal,
       });
+
+      // Which memories this answer used, so the page can say so and link to them (ids only).
+      if (memory.ids.length > 0) send({ type: "memories", ids: memory.ids });
 
       let answer = "";
       let ok = false;

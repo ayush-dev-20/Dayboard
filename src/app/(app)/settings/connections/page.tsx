@@ -10,7 +10,7 @@ import { DEFAULT_SCOPES } from "@/modules/agents/mcp/tokens";
 
 export const metadata: Metadata = { title: "Connections" };
 
-const SENSITIVE = new Set(["journal:read", "calendar:read"]);
+const SENSITIVE = new Set(["journal:read", "calendar:read", "memories:read"]);
 
 export default async function ConnectionsPage() {
   if (!env.mcpEnabled) notFound();

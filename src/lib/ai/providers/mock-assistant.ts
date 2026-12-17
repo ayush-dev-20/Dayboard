@@ -52,6 +52,15 @@ export function mockAssistantTurn(options: AssistantTurnOptions): AssistantTurn 
     try {
       await applyBehaviour({ fixture: options.fixture, signal: options.signal });
 
+      // Test marker: answer with the memory block this turn was really given, so a test can read what the route sent.
+      if ((fixture.question ?? "").includes("[mock:echo-memory]")) {
+        const last = options.messages.at(-1)?.text ?? "";
+        const block = /<data name="memory">[\s\S]*?<\/data>/.exec(last)?.[0] ?? "NO MEMORY BLOCK";
+        yield { type: "text", delta: block };
+        outputTokens += Math.ceil(block.length / 4);
+        return;
+      }
+
       const seen: Item[] = [];
       let proposed = 0;
       let listed: "overdue" | "due today" | "open" | null = null;

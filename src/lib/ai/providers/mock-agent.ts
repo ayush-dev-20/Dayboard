@@ -111,6 +111,9 @@ export function mockAgentTurn(options: AssistantTurnOptions): AssistantTurn {
       const query = (words.slice(0, 3).join(" ") || goal).slice(0, 100);
       const topic = titleCase(words.slice(0, 3).join(" ") || "your goal");
 
+      // With memory on the tool is offered, and the script reads it first (V3 feature 10).
+      if (has("getMemories")) yield* call("getMemories", { about: query });
+
       if (fixture.contexts?.length) {
         for (const ref of fixture.contexts.slice(0, 3)) {
           yield* call("getItem", { type: ref.type, id: ref.id });

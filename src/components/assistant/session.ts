@@ -25,6 +25,8 @@ export type LiveTurn = {
   quotes: string[];
   tools: string[];
   proposals: Proposal[];
+  /** The memories this answer used (ids), from the server (V3 feature 10). */
+  memoryIds: string[];
   /** True once the server sent the final sources event. */
   final: boolean;
 };
@@ -69,6 +71,8 @@ function apply(event: StreamEvent) {
     }
   } else if (event.type === "sources") {
     live = { ...live, sources: event.sources, quotes: event.quotes, final: true };
+  } else if (event.type === "memories") {
+    live = { ...live, memoryIds: event.ids };
   } else if (event.type === "assistant-proposal") {
     live = { ...live, proposals: [...live.proposals, event.proposal] };
   }
@@ -85,7 +89,16 @@ async function runTurn(threadId: string) {
   );
   if (history.length === 0) return;
 
-  live = { threadId, text: "", sources: [], quotes: [], tools: [], proposals: [], final: false };
+  live = {
+    threadId,
+    text: "",
+    sources: [],
+    quotes: [],
+    tools: [],
+    proposals: [],
+    memoryIds: [],
+    final: false,
+  };
   controller = new AbortController();
   notify();
 
@@ -115,6 +128,7 @@ async function runTurn(threadId: string) {
         sources: finished.sources,
         quotes: finished.quotes,
         tools: finished.tools,
+        ...(finished.memoryIds.length ? { memoryIds: finished.memoryIds } : {}),
         ...(proposals.length ? { proposals } : {}),
         ...(aborted ? { stopped: true } : {}),
         ...(!outcome.ok && !aborted ? { failure: failureOf(outcome.error) } : {}),

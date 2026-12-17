@@ -44,6 +44,16 @@ function Step({ step }: { step: StepView }) {
                 : " (done)"}
           </span>
         </p>
+        {step.memoryIds.length > 0 ? (
+          <p className="mt-0.5 type-body-sm" data-testid="step-memories">
+            <Link
+              href={`/settings/memory?ids=${step.memoryIds.join(",")}`}
+              className="text-primary underline"
+            >
+              See the {step.memoryIds.length === 1 ? "memory" : "memories"} it used
+            </Link>
+          </p>
+        ) : null}
         {step.looked.length > 0 ? (
           <>
             <button

@@ -23,6 +23,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { callAI } from "@/components/ai/ai-client";
 import {
   archiveNote,
   createNote,
@@ -454,7 +455,7 @@ export function NoteEditor({
   const unplaced = children.filter((c) => !placed.has(c.id));
 
   // AI (feature 05): summarize streams into a panel above the note; extract tasks is a preview.
-  const { aiEnabled } = useWorkspace();
+  const { aiEnabled, memorySuggestions } = useWorkspace();
   const summary = useAIStream("/api/ai/summarize-note");
   const extract = useAICall<{ items: PreviewTask[] }>("/api/ai/action-items");
   // The latest document, kept for "Insert into note" (read in a click handler, never in render).
@@ -754,6 +755,29 @@ export function NoteEditor({
   }
   // Download as Markdown / Export as PDF. The file is made in the browser from the document on screen; the PDF is the
   // note's print page, opened after the latest edit is saved so the two agree.
+  // "Suggest memories" (V3 feature 10 §4): one AI action on a note the person owns. The suggestions wait on the Memory page.
+  async function suggestMemories() {
+    await saveBeforeComment();
+    if (!noteId) {
+      toast.error("Start writing first, then suggest memories.");
+      return;
+    }
+    const result = await callAI<{ created: number }>("/api/ai/suggest-memories", { noteId });
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
+    }
+    const n = result.data.created;
+    toast(
+      n === 0
+        ? "Nothing new to suggest from this note."
+        : `${n} ${n === 1 ? "suggestion" : "suggestions"} waiting in Settings → Memory.`,
+      {
+        action:
+          n > 0 ? { label: "Review", onClick: () => router.push("/settings/memory") } : undefined,
+      },
+    );
+  }
   async function exportNote(kind: "markdown" | "pdf") {
     const editor = editorRef.current;
     if (!editor) return;
@@ -1057,6 +1081,17 @@ export function NoteEditor({
                     >
                       Extract tasks
                     </DropdownMenuItem>
+                    {memorySuggestions && isOwner ? (
+                      <DropdownMenuItem
+                        disabled={!noteId}
+                        title={noteId ? undefined : needsNote}
+                        onSelect={() => {
+                          afterMenu.current = () => void suggestMemories();
+                        }}
+                      >
+                        Suggest memories
+                      </DropdownMenuItem>
+                    ) : null}
                   </>
                 ) : null}
                 <DropdownMenuSeparator />

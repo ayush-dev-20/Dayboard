@@ -43,6 +43,7 @@ Add one line per feature when you create its file. Keep it sorted by phase, then
 | Automation engine                     | V3    | Done                           | [automation-engine_v3.md](automation-engine_v3.md)                               |
 | Note export (Markdown, PDF)           | V3    | Done                           | [note-export_v3.md](note-export_v3.md)                                           |
 | AI agent runtime and MCP              | V3    | Done (no real-model run yet)   | [ai-agent-runtime_v3.md](ai-agent-runtime_v3.md)                                 |
+| Memory controls                       | V3    | Done (no real-model run yet)   | [memory-controls_v3.md](memory-controls_v3.md)                                   |
 
 Status is `Done` or `In progress`.
 

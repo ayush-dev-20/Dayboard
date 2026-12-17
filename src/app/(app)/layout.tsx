@@ -17,6 +17,7 @@ import { safeNextPath } from "@/lib/redirects";
 import { SIDEBAR_COOKIE } from "@/components/layout/sidebar-state";
 import { requireUser } from "@/lib/session";
 import { listSharedByMe, listSharedWithMe } from "@/modules/sharing/service";
+import { getMemoryPrefs } from "@/modules/memory/service";
 import { voiceEnabledFor } from "@/lib/voice/availability";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -29,7 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   const sidebarCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "1";
-  const [projects, tags, counts, noteTree, canvases, journalEntries, shared, sharedByMe] =
+  const [projects, tags, counts, noteTree, canvases, journalEntries, shared, sharedByMe, memory] =
     await Promise.all([
       listProjectRefs(user.id),
       listTags(user.id),
@@ -42,6 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       listSidebarEntries(user.id),
       listSharedWithMe(user.id),
       listSharedByMe(user.id),
+      getMemoryPrefs(user.id),
     ]);
 
   return (
@@ -55,6 +57,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         assistantLauncher: preferences.assistantLauncher,
         agentEnabled:
           env.aiAvailable && env.agentEnabled && preferences.aiEnabled && preferences.agentEnabled,
+        memoryEnabled: env.aiAvailable && preferences.aiEnabled && memory.memoryEnabled,
+        memorySuggestions:
+          env.aiAvailable &&
+          preferences.aiEnabled &&
+          memory.memoryEnabled &&
+          memory.suggestionsEnabled,
         filesEnabled: env.storageAvailable,
         voiceEnabled: voiceEnabledFor(preferences),
         noteTree,

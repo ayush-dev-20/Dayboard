@@ -1125,3 +1125,16 @@ export async function automationRunsFor(userId: string) {
 export async function softDeleteProject(projectId: string) {
   await sql`update projects set deleted_at = now() where id = ${projectId}`;
 }
+
+/** The memories a person keeps (V3 feature 10), text included, for checking what a click really did. */
+export async function memoryRowsOf(userId: string) {
+  return sql<{ id: string; text: string; approval_state: string }[]>`
+    select id, text, approval_state from memory_items where user_id = ${userId} order by created_at`;
+}
+
+/** The memory switches as saved (V3 feature 10): a toggle shows at once, so a test waits for this before leaving the page. */
+export async function memoryPrefsOf(userId: string) {
+  const [row] = await sql<{ memory_enabled: boolean; suggestions_enabled: boolean }[]>`
+    select memory_enabled, suggestions_enabled from memory_preferences where user_id = ${userId}`;
+  return row ?? { memory_enabled: false, suggestions_enabled: false };
+}

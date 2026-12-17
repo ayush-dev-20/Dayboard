@@ -16,6 +16,8 @@ export default async function PrintLayout({ children }: { children: React.ReactN
         aiEnabled: false,
         assistantLauncher: false,
         agentEnabled: false,
+        memoryEnabled: false,
+        memorySuggestions: false,
         filesEnabled: env.storageAvailable,
         voiceEnabled: false,
         canvases: [],

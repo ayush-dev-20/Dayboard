@@ -25,3 +25,4 @@ export * from "./tasks";
 export * from "./todos";
 export * from "./views";
 export * from "./voice";
+export * from "./memory";

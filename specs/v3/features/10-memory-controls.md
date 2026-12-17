@@ -2,6 +2,31 @@
 
 > **Build position: tenth V3 feature** (V3 plan phase 8). Depends on the assistant (V2 feature 11) and, for agents, feature 09. Behaviour is in V3 product spec §12 (Personal memory). Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-17)
+
+Checked against the code and `agent_docs/` (assistant V2, agent runtime V3 09, permissions V3 04, account features) before building. Where this table disagrees with the sections below, **this table wins**. Rows marked "mine" are my calls, open to a veto.
+
+| Spec says | Codebase reality | Resolution |
+|---|---|---|
+| "The assistant's prompt assembly" inserts a `<memory>` block | `src/app/api/ai/assistant/route.ts` builds the user turn with `assistantPrompt(question, contextBlocks)` and the system with `assistantSystem(...)`. `dataBlock()` and `DATA_RULE` exist in `prompts.ts`. | Add one server-only `src/lib/ai/memory.ts` that selects memories and returns a `<memory>` data block plus the ids used; the route puts the block into the newest user turn and `assistantSystem` gains the one memory rule line only when a block is present. |
+| "Answers show **Used 3 memories**" | Conversations live in the browser only (ADR 0016); a message is a `StoredMessage` in `localStorage`; the stream has typed events (`sources`, `assistant-proposal`, …). | New stream event `memories` `{ ids }`; the client stores the ids on the message and links to `/settings/memory?ids=…`. The page marks those entries. A forgotten memory simply no longer resolves ("no longer kept"). Mine. |
+| "The assistants and agents (`getMemories` tool, read-only)" | Feature 09's registry (`src/modules/agents/tools/registry.ts`) says `getMemories` is "one more entry in `READ_TOOLS`"; `TOOL_SCOPES` already contains `memories:read` (a **dormant seam**: nothing offers it yet). MCP tokens' grantable scopes (`mcp/tokens.ts`) do not include it. | Add `getMemories` to `READ_TOOLS` (offered only while memory is on, via `availableTools`), refs of type `memory` go into the step summary (the allow-list already accepts ids). Add `memories:read` to the grantable MCP scopes, **off by default**, marked personal in Connections. |
+| "`ai_feature` enum gains `MEMORY_SUGGEST`" | `ai_feature` is a Postgres enum (`enums.ts`) mirrored by `AI_FEATURES` in `src/lib/ai/types.ts`. Feature 09 added `AGENT_RUN` the same way (migration `0032`). | Same: `ALTER TYPE … ADD VALUE` in migration `0034`. |
+| `memory_preferences` as its own table | `user_preferences` is read with `select *` in many places (templates doc §0 counted this). | Own table as written (expand-only, no blast radius). The app layout reads it once for a small `memoryEnabled` flag in `WorkspaceContext` (for "Remember this"). |
+| "Export … part of the account export, deleted with the account (feature 12)" | Feature 12 (account export, deletion with grace) is **not built**. Only the note export exists. | Memories cascade-delete with the user (FK, tested). Export: a pure `exportMemories(userId)` returning plain JSON is built and tested now as the hook feature 12 calls; the account ZIP itself is feature 12. Marked open in §11. |
+| "Prompt captured from the mock provider's received input" | The mock provider does not expose what it received. | The mock assistant answers `[mock:echo-memory]` with the `<memory>` block it was given, so a test reads the **real route's** input. Test-only marker, like `[mock:error]`. |
+| "A suggestion is never made from an item the person only has through sharing" | Notes have `user_id` (owner); sharing grants (feature 04) never change it. | The suggestion route loads the note `where user_id = session user`, so a shared-only note is the same `NOT_FOUND`. |
+| "Undo within 10 seconds" for Forget | Task rows use a toast with Undo (`task-actions.ts`). | Client-side delay of the delete call, as the spec says; a page refresh within the 10 s means the memory is still there. |
+| "Two memories with identical text … merged" | No precedent. | Unique index on `(user_id, category, lower(text))`; adding the same text returns the existing row and says so. Mine. |
+| Spec silence: who may use memory in the **agent's goal** and in MCP | Agent runs are started by the person; MCP is an outside tool. | `getMemories` over MCP needs the `memories:read` scope. It never exposes `SUGGESTED` or disabled items (same query). Mine. |
+| Spec silence: migration number and ADR | Next free migration is `0034`; ADRs `0023` and `0024` are reserved for features 12 and 13; `0029` is the last written. | Migration `0034`; **ADR 0030** (take the next free number, per the features README). |
+
+**What already exists that we reuse (do NOT rebuild):** `dataBlock`, `DATA_RULE`, `assistantSystem`, `runAssistantTurn` (`src/lib/ai`); `openGate`, `aiRoute`, `checkLimits`, `recordUsage` (`src/lib/ai/gate.ts`, `usage.ts`); the mock provider with fixtures (`providers/mock*.ts`); the agent registry and `sanitizeSummary` (feature 09); `AppError` codes incl. `QUOTA_EXCEEDED`; `runAction` and `requireUser`; `ConfirmDialog` (`src/components/layout/confirm-dialog.tsx`); `SettingsSection`, `SettingsRow` and `settings-tabs.tsx`; the Undo-toast pattern of `task-actions.ts`; `Switch`.
+
+**Blast radius:** no existing table changes (one enum value). Consumers touched: assistant route (1), agent registry (1), MCP scopes (1), settings tabs (1), layout and `WorkspaceContext` (2). Counted 2026-12-17.
+
+---
+
 ## 1. Scope
 
 - A **memory** is a short statement the person has chosen to keep ("I do deep work in the morning", "OZZI is my main client project", "Neha is the contact at the bakery client"), which the assistant and agents may use to answer better.
@@ -151,15 +176,15 @@ Works at 360 px; the list is a real list with labelled controls; switches have t
 
 ## 9. Definition of done
 
-- [ ] A person can add, view, edit, switch off, filter and forget memories, see each one's source, and turn memory or any category off
-- [ ] Memory is off by default; nothing is saved or learned without an explicit click
-- [ ] Forgetting is immediate and complete, proven by a test that inspects the prompt
-- [ ] Assistant and agent answers show which memories they used
-- [ ] Suggestions are explicit, never used until kept, and never made from shared-only items
-- [ ] No private text in logs or `ai_usage`
-- [ ] Axe passes; 360 px; reduced motion
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/memory-controls_v3.md` written and indexed; an "As built" section here lists every deviation
+- [x] A person can add, view, edit, switch off, filter and forget memories, see each one's source, and turn memory or any category off
+- [x] Memory is off by default; nothing is saved or learned without an explicit click
+- [x] Forgetting is immediate and complete, proven by a test that inspects the prompt
+- [x] Assistant and agent answers show which memories they used
+- [x] Suggestions are explicit, never used until kept, and never made from shared-only items
+- [x] No private text in logs or `ai_usage`
+- [x] Axe passes; 360 px; reduced motion
+- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass (see §11 for the real results)
+- [x] `agent_docs/memory-controls_v3.md` written and indexed; an "As built" section here lists every deviation
 
 ---
 
@@ -170,3 +195,16 @@ Works at 360 px; the list is a real list with labelled controls; switches have t
 - Memories shared between people or taken from shared content.
 - Using memory in Writing help, Plan my day, summaries or the weekly review.
 - Import of memories from other AI tools; a per-memory expiry.
+
+---
+
+## 11. As built (2026-12-17)
+
+- **Used-memories on answers** are a `memories` stream event with ids, stored on the browser-side message (conversations are browser-only, ADR 0016). A forgotten memory no longer resolves; the page says how many are "no longer kept".
+- **`getMemories` for agents** is a registry read tool with scope `memories:read` (a seam feature 09 had reserved); over MCP the scope is off by default. Run steps carry memory ids only and the timeline links to them.
+- **Export:** `exportMemories(userId)` is built and tested; the account export itself is feature 12 (not built). Account deletion works by cascade.
+- **"Remember this"** is an inline button under a message (not inside a `…` menu) and is hidden, without a hint, while memory is off.
+- **Mock-only:** `[mock:echo-memory]` makes the mock assistant answer with the memory block it received, so a test can read what the real route sent. Suggestions and answers were never run against a real model.
+- **Suggest memories** needs memory on and suggestions allowed; the menu item shows only then.
+- Memories are not touched by the 100-per-person limit for duplicates (they merge).
+- Production: migration `0034` is **not** applied.

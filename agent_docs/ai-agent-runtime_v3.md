@@ -1,7 +1,7 @@
 # Feature: AI agent runtime and MCP server
 
 **Phase:** V3 (feature 09)
-**Status:** Done for slices A to D except the two checks that need things this environment does not have: a run against a real model, and a real Claude Code / Gemini CLI connection (see "What was deferred"). Migrations `0032` and `0033` are applied to dev and test only, **not production**.
+**Status:** Done for slices A to D except the two checks that need things this environment does not have: a run against a real model, and a real Claude Code / Gemini CLI connection (see "What was deferred"). Migrations `0032` and `0033` are applied to dev, test and production (2026-12-17).
 **Date:** 2026-12-17
 
 ## What was built
@@ -41,7 +41,7 @@ The assistant could answer questions but not do multi-step work. The runtime let
 
 ## Hand-off notes
 
-- **Production:** run `0032` and `0033` only when asked (`scripts/migrate.ts`). `0032` also seeds the `agent.prune` schedule.
+- **Production:** `0032` and `0033` are applied (2026-12-17); `0032` seeded the `agent.prune` schedule.
 - `decideApproval` (feature 08) calls `onAgentDecision` for `requesterType AGENT`; `expireApprovals` also expires agent plans. Keep both when changing approvals.
 - `audit_log.source` now allows `AGENT` and `MCP`; step summaries go through `sanitizeSummary` (an allow-list), so new summary fields must be added there.
 - `agent_runs.goal` is private text and has a 1 to 1000 character check; MCP burst rows carry a fixed line instead.

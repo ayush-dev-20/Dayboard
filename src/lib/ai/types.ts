@@ -29,6 +29,8 @@ export const AI_FEATURES = [
   "REFINE_DIAGRAM",
   // V3 feature 09: one "Do this for me" run (one AI action; the tool loop is one provider call).
   "AGENT_RUN",
+  // V3 feature 10: "Suggest memories from this note" (one AI action).
+  "MEMORY_SUGGEST",
 ] as const;
 export type AIFeature = (typeof AI_FEATURES)[number];
 
@@ -68,6 +70,8 @@ export type PlanProposal = {
 export type StreamEvent =
   | { type: "text"; delta: string }
   | { type: "sources"; sources: AskSource[]; quotes: string[] }
+  // V3 feature 10: the memories this answer used (ids only).
+  | { type: "memories"; ids: string[] }
   /** Generate: the suggested note title, sent once, before the body. */
   | { type: "title"; text: string }
   /** Plan my day: the one-sentence summary, then one proposal per valid task. */
