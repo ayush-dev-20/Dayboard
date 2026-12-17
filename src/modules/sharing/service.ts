@@ -21,6 +21,7 @@ import {
 import { accessibleWhere } from "@/modules/permissions/access";
 import { recheckCollabAccess } from "@/lib/collab/notify";
 import { notifyShare } from "@/modules/comments/notifications";
+import { emit } from "@/modules/events/emit";
 import { requireOwner } from "@/modules/permissions/acting";
 import type { GrantRole } from "@/modules/permissions/types";
 
@@ -477,6 +478,15 @@ export async function acceptInvitation(
         target: [resourceGrants.resourceType, resourceGrants.resourceId, resourceGrants.granteeId],
         set: { role: invitation.role },
       });
+    if (type === "PROJECT") {
+      await emit(tx, {
+        type: "project.shared",
+        entity: { type: "project", id: invitation.resourceId },
+        ownerId: invitation.ownerId,
+        actorId,
+        payload: { role: invitation.role as "EDITOR" | "COMMENTER" | "VIEWER", granteeId: actorId },
+      });
+    }
     await tx
       .update(invitations)
       .set({ acceptedAt: now })

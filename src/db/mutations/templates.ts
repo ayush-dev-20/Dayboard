@@ -325,5 +325,6 @@ export async function createNoteFromTemplate(
     emoji: template.emoji,
     projectId: input.projectId ?? null,
     contentJson,
+    fromTemplateId: template.id,
   });
 }

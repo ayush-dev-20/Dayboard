@@ -29,7 +29,7 @@ People who share a project need to talk about the work without leaving it, and t
 - A person with only a **note-level share and no project** who turns a thread into a task gets the task in their own workspace, unlinked (the note is not theirs). A commenter cannot create tasks (`create` is an editor right), so "Create task" is shown to owners and editors only.
 - **Not checked:** Axe on the panel and the bell, 360 px layouts, dark mode screenshots, a real phone. The keyboard path was exercised only through the shortcut and the suggestion list.
 - Old notes get block ids when an editor opens them; a commenter on a note nobody has opened to edit can only comment on the whole note (they are told).
-- **Migrations `0028` and `0029` are applied to the dev and test databases only.** Ask before running them on production.
+- **Migrations `0028` and `0029`** are applied to dev, test and production (production on 2026-12-17, at the user's request). The app code for this feature is not deployed until it is committed and pushed.
 
 ## Related files
 

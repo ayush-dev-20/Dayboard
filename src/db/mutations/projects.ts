@@ -1,11 +1,12 @@
 import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
-import type { Executor } from "@/db/executor";
+import { inTransaction, type Tx } from "@/db/executor";
 import { assertOwnedProject } from "@/db/mutations/guards";
 import { projects, notes, tasks, todos, type NewProject, type Project } from "@/db/schema";
 import { DEFAULT_PROJECT_COLOR } from "@/lib/colors";
 import { AppError } from "@/lib/errors";
+import { emit } from "@/modules/events/emit";
 import type { ProjectDTO, ProjectRef } from "@/lib/projects/dto";
 import type {
   AssignToProjectInput,
@@ -39,22 +40,30 @@ export function toProjectDTO(row: Project): ProjectDTO {
 export async function createProject(
   userId: string,
   input: CreateProjectInput,
-  executor: Executor = db,
+  outer?: Tx,
 ): Promise<ProjectDTO> {
   const status = input.status ?? "ACTIVE";
-  const [created] = await executor
-    .insert(projects)
-    .values({
-      userId,
-      name: input.name,
-      description: input.description ?? null,
-      color: input.color ?? DEFAULT_PROJECT_COLOR,
-      status,
-      archivedAt: status === "ARCHIVED" ? new Date() : null,
-    })
-    .returning();
-  if (!created) throw new AppError("INTERNAL_ERROR");
-  return toProjectDTO(created);
+  return inTransaction(outer, async (tx) => {
+    const [created] = await tx
+      .insert(projects)
+      .values({
+        userId,
+        name: input.name,
+        description: input.description ?? null,
+        color: input.color ?? DEFAULT_PROJECT_COLOR,
+        status,
+        archivedAt: status === "ARCHIVED" ? new Date() : null,
+      })
+      .returning();
+    if (!created) throw new AppError("INTERNAL_ERROR");
+    await emit(tx, {
+      type: "project.created",
+      entity: { type: "project", id: created.id },
+      ownerId: userId,
+      payload: {},
+    });
+    return toProjectDTO(created);
+  });
 }
 
 export async function updateProject(

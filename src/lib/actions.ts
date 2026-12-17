@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
 import { AppError, type ErrorCode, type FieldErrors } from "@/lib/errors";
 import { logger } from "@/lib/logger";
+import { correlationIdFrom, withEventContext } from "@/modules/events/context";
 
 export type ActionError = { code: ErrorCode; message: string; fieldErrors?: FieldErrors };
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: ActionError };
@@ -27,7 +28,21 @@ export async function runAction<T>(
   body: () => Promise<T>,
 ): Promise<ActionResult<T>> {
   try {
-    return { ok: true, data: await body() };
+    // One correlation id for the action, shared by its log lines and every event it writes (V3 feature 07 §6).
+    const requestId = (await headers().catch(() => null))?.get("x-request-id");
+    return {
+      ok: true,
+      data: await withEventContext(
+        {
+          correlationId: correlationIdFrom(requestId),
+          actorId: null,
+          source: "USER",
+          depth: 0,
+          causationId: null,
+        },
+        body,
+      ),
+    };
   } catch (error) {
     unstable_rethrow(error); // redirect()/notFound() must keep working
 

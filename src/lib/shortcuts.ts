@@ -12,3 +12,6 @@ export const FOCUS_ADD_EVENT = "dayboard:focus-add";
 
 /** Sent by the command menu; the open note's editor copies the note (`detail.kind`: "note" or "markdown"). */
 export const COPY_NOTE_EVENT = "dayboard:copy-note";
+
+/** Sent by the command menu; the open note's editor exports the note (`detail.kind`: "markdown" or "pdf"). */
+export const EXPORT_NOTE_EVENT = "dayboard:export-note";

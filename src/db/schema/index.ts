@@ -8,6 +8,7 @@ export * from "./comments";
 export * from "./templates";
 export * from "./sharing";
 export * from "./enums";
+export * from "./events";
 export * from "./inbox";
 export * from "./jobs";
 export * from "./search";

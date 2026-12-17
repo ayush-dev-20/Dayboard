@@ -27,6 +27,7 @@ Filename: `NNNN-short-title.md` (for example `0001-use-better-auth.md`). Numbers
 | [0017](0017-canvas-excalidraw-and-scene-whitelist.md)          | Canvas: Excalidraw, the scene whitelist, layout and self-hosted assets                  | Accepted |
 | [0018](0018-permissions-and-sharing-model.md)                  | Permissions and sharing: one policy table, grants on projects and notes, no workspaces  | Accepted |
 | [0019](0019-realtime-collaboration-yjs-hocuspocus.md)          | Real-time collaboration: Yjs with Tiptap, a Hocuspocus service, projection into `notes` | Accepted |
+| [0020](0020-domain-events-and-outbox.md)                       | Domain events: the event log is the outbox, deliveries fan out to consumers             | Accepted |
 | [0026](0026-weekly-review-facts-and-suggestions.md)            | Weekly review: facts computed in code, suggestions checked against them                 | Accepted |
 | [0027](0027-tinted-chips-for-status-project-and-tag.md)        | Tinted chips for status, project and tag                                                | Accepted |
 | [0028](0028-expandable-dialog-for-peeking-at-a-note.md)        | An expandable dialog for peeking at a note from Today                                   | Accepted |

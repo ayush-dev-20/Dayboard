@@ -211,6 +211,13 @@
       "when": 1797411450490,
       "tag": "0029_comment_thread_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797491416661,
+      "tag": "0030_domain_events_and_outbox",
+      "breakpoints": true
     }
   ]
 }

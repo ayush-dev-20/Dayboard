@@ -63,6 +63,15 @@ const rawSchema = z.object({
       .min(32, "must be at least 32 characters (generate one with: openssl rand -base64 32)")
       .optional(),
   ),
+  // Domain events (V3 feature 07 §9). How long events are kept, and how many times a consumer may try one delivery.
+  EVENT_RETENTION_DAYS: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(1).max(3650).default(90),
+  ),
+  EVENT_MAX_ATTEMPTS: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(1).max(20).default(5),
+  ),
   // AI (feature 05). `mock` needs no key and is the default outside production.
   AI_PROVIDER: z.preprocess(blankToUndefined, z.enum(["anthropic", "gemini", "mock"]).optional()),
   AI_MODEL: optionalString,

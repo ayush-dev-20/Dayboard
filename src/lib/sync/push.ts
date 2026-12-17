@@ -11,6 +11,7 @@ import { AppError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import type { SnapshotTask } from "@/lib/sync/snapshot";
 import { payloadHash } from "./payload-hash";
+import { withEventContext } from "@/modules/events/context";
 import { withDevice } from "./change-log";
 import { parseTaskPayload, type Outcome, type OpEnvelope, type PushRequest } from "./operations";
 
@@ -188,11 +189,14 @@ export async function processPush(userId: string, request: PushRequest): Promise
     return priority;
   };
 
-  return withDevice(request.deviceId, async () => {
-    const results: PushResult[] = [];
-    for (const op of request.ops) {
-      results.push(await processOp(userId, request.deviceId, op, defaultPriority));
-    }
-    return results;
-  });
+  // The person is the actor; their events are marked SYNC so the log shows a device catching up, not a click.
+  return withEventContext({ actorId: userId, source: "SYNC", depth: 0, causationId: null }, () =>
+    withDevice(request.deviceId, async () => {
+      const results: PushResult[] = [];
+      for (const op of request.ops) {
+        results.push(await processOp(userId, request.deviceId, op, defaultPriority));
+      }
+      return results;
+    }),
+  );
 }

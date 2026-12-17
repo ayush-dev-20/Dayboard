@@ -19,6 +19,7 @@ import { createdByFor, ownerForNew } from "@/modules/permissions/acting";
 import { peopleWithAccess } from "@/modules/permissions/editors";
 import type { Role } from "@/modules/permissions/types";
 import { emailMentions, notifyForComment } from "./notifications";
+import { emit } from "@/modules/events/emit";
 
 // Threads and comments (V3 feature 06). The action checks the person against the item with the permissions module; rows are
 // the owner's (`owner_id`). Nothing here puts a comment's text in a log.
@@ -244,6 +245,18 @@ export async function createThread(
       .insert(comments)
       .values({ threadId: thread!.id, authorId: actorId, body: input.body, mentions })
       .returning({ id: comments.id });
+    await emit(tx, {
+      type: "comment.created",
+      entity: { type: "comment", id: comment!.id },
+      ownerId: access.ownerId,
+      actorId,
+      payload: {
+        threadId: thread!.id,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        mentions,
+      },
+    });
     const mentioned = await notifyForComment(tx, {
       commentId: comment!.id,
       threadId: thread!.id,
@@ -281,6 +294,13 @@ export async function replyToThread(
       .insert(comments)
       .values({ threadId: thread.id, authorId: actorId, body: input.body, mentions })
       .returning({ id: comments.id });
+    await emit(tx, {
+      type: "comment.created",
+      entity: { type: "comment", id: comment!.id },
+      ownerId: access.ownerId,
+      actorId,
+      payload: { threadId: thread.id, targetType: target, targetId: thread.targetId, mentions },
+    });
     await tx
       .update(commentThreads)
       .set({ lastCommentAt: now })

@@ -1086,3 +1086,18 @@ export async function emailOnMentionFor(userId: string) {
     select email_on_mention from user_preferences where user_id = ${userId}`;
   return row?.email_on_mention ?? null;
 }
+
+/** The domain events written for a person's workspace, oldest first (V3 feature 07). Types, entity and source only. */
+export async function eventsFor(userId: string, type?: string) {
+  return sql<
+    {
+      type: string;
+      entity_id: string;
+      source: string;
+      actor_id: string | null;
+      correlation_id: string;
+    }[]
+  >`select type, entity_id, source, actor_id, correlation_id from domain_events
+    where owner_id = ${userId} and (${type ?? null}::text is null or type = ${type ?? null})
+    order by seq`;
+}

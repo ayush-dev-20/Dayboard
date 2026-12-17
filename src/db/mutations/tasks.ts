@@ -23,6 +23,7 @@ import { recordScheduleChange } from "@/lib/review/history";
 import { isEmptyDoc } from "@/lib/editor/projection";
 import type { TiptapDoc } from "@/lib/editor/types";
 import { toTaskDTO, type TaskDTO } from "@/lib/tasks/dto";
+import { emit } from "@/modules/events/emit";
 import { orderAtBottom, orderAtTop, orderBetween, renumber } from "@/lib/tasks/ordering";
 import { nextOccurrence } from "@/lib/tasks/recurrence";
 import {
@@ -97,6 +98,36 @@ async function bottomOrder(executor: Executor, userId: string, parentId: string)
   return orderAtBottom(row?.max ?? null);
 }
 
+/** The events a status change writes (V3 feature 07 §3): the change itself, and a reopen when a finished task is no longer done. */
+async function emitStatusChange(tx: Tx, userId: string, before: Task, after: Task): Promise<void> {
+  if (before.status === after.status) return;
+  const entity = { type: "task" as const, id: after.id };
+  const projectId = after.projectId ?? undefined;
+  await emit(tx, {
+    type: "task.status_changed",
+    entity,
+    ownerId: userId,
+    payload: { from: before.status, to: after.status, projectId },
+  });
+  if (before.status === "DONE") {
+    await emit(tx, { type: "task.reopened", entity, ownerId: userId, payload: { projectId } });
+  }
+}
+
+async function emitTaskCreated(tx: Tx, userId: string, task: Task): Promise<void> {
+  await emit(tx, {
+    type: "task.created",
+    entity: { type: "task", id: task.id },
+    ownerId: userId,
+    payload: {
+      projectId: task.projectId ?? undefined,
+      dueDate: task.dueDate ?? undefined,
+      priority: task.priority,
+      hasParent: task.parentTaskId !== null,
+    },
+  });
+}
+
 export async function createTask(
   userId: string,
   input: CreateTaskInput,
@@ -169,6 +200,7 @@ export async function createTask(
     );
     if (!created) throw new AppError("INTERNAL_ERROR");
     await logTaskUpserts(tx, userId, [created.id], { bump: false });
+    await emitTaskCreated(tx, userId, created);
     return dto(tx, created);
   });
 }
@@ -294,6 +326,18 @@ export async function updateTask(
       to: updated.dueDate,
       reason: options.reason,
     });
+    if (task.dueDate !== updated.dueDate) {
+      await emit(tx, {
+        type: "task.due_changed",
+        entity: { type: "task", id: updated.id },
+        ownerId: userId,
+        payload: {
+          from: task.dueDate ?? undefined,
+          to: updated.dueDate ?? undefined,
+          projectId: updated.projectId ?? undefined,
+        },
+      });
+    }
     return dto(tx, updated);
   });
 }
@@ -375,29 +419,33 @@ export async function completeTask(
       nextOccurrenceId = occurrenceId;
       const createdIds: string[] = [occurrenceId];
 
-      await rejectReusedId(() =>
-        tx.insert(tasks).values({
-          id: occurrenceId,
-          userId,
-          projectId: task.projectId,
-          title: task.title,
-          emoji: task.emoji,
-          descriptionJson: task.descriptionJson,
-          descriptionText: task.descriptionText,
-          status: "PLANNED",
-          priority: task.priority,
-          dueDate: nextDue,
-          dueTime: task.dueTime,
-          startDate: task.startDate ? addDays(task.startDate, shiftDays) : null,
-          startTime: task.startTime,
-          recurrenceRule: task.recurrenceRule,
-          recurrenceParentId: task.recurrenceParentId ?? task.id,
-          sortOrder: task.sortOrder,
-          // Equal on purpose: "created == updated" is how undo knows nobody has edited it yet.
-          createdAt: now,
-          updatedAt: now,
-        }),
+      const [occurrence] = await rejectReusedId(() =>
+        tx
+          .insert(tasks)
+          .values({
+            id: occurrenceId,
+            userId,
+            projectId: task.projectId,
+            title: task.title,
+            emoji: task.emoji,
+            descriptionJson: task.descriptionJson,
+            descriptionText: task.descriptionText,
+            status: "PLANNED",
+            priority: task.priority,
+            dueDate: nextDue,
+            dueTime: task.dueTime,
+            startDate: task.startDate ? addDays(task.startDate, shiftDays) : null,
+            startTime: task.startTime,
+            recurrenceRule: task.recurrenceRule,
+            recurrenceParentId: task.recurrenceParentId ?? task.id,
+            sortOrder: task.sortOrder,
+            // Equal on purpose: "created == updated" is how undo knows nobody has edited it yet.
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning(),
       );
+      if (occurrence) await emitTaskCreated(tx, userId, occurrence);
       // The copy of the description carries its note links too.
       await syncNoteLinks(tx, userId, { type: "TASK", id: occurrenceId }, task.descriptionJson);
 
@@ -428,8 +476,9 @@ export async function completeTask(
               updatedAt: now,
             })),
           )
-          .returning({ id: tasks.id });
+          .returning();
         createdIds.push(...copies.map((copy) => copy.id));
+        for (const copy of copies) await emitTaskCreated(tx, userId, copy);
         for (const [index, copy] of copies.entries()) {
           await syncNoteLinks(
             tx,
@@ -448,6 +497,18 @@ export async function completeTask(
     const [updated] = await tx.update(tasks).set(patch).where(owned(userId, id)).returning();
     if (!updated) throw new AppError("NOT_FOUND");
     await logTaskUpserts(tx, userId, [updated.id], { bump: true });
+    await emitStatusChange(tx, userId, task, updated);
+    await emit(tx, {
+      type: "task.completed",
+      entity: { type: "task", id: updated.id },
+      ownerId: userId,
+      payload: {
+        projectId: updated.projectId ?? undefined,
+        priority: updated.priority,
+        completedAt: (updated.completedAt ?? now).toISOString(),
+        recurring: nextOccurrenceId !== null,
+      },
+    });
     return {
       task: await dto(tx, updated),
       previousStatus: task.status,
@@ -506,6 +567,7 @@ export async function undoCompleteTask(
     const [updated] = await tx.update(tasks).set(patch).where(owned(userId, input.id)).returning();
     if (!updated) throw new AppError("NOT_FOUND");
     await logTaskUpserts(tx, userId, [updated.id], { bump: true });
+    await emitStatusChange(tx, userId, task, updated);
     return { task: await dto(tx, updated), removedOccurrence: removed };
   });
 }
@@ -519,7 +581,7 @@ export async function setTaskStatus(
   if (status === "DONE") return (await completeTask(userId, id)).task;
 
   return db.transaction(async (tx) => {
-    await loadOwned(tx, userId, id);
+    const before = await loadOwned(tx, userId, id);
     const [updated] = await tx
       .update(tasks)
       .set(statusPatch(status, new Date()))
@@ -527,6 +589,7 @@ export async function setTaskStatus(
       .returning();
     if (!updated) throw new AppError("NOT_FOUND");
     await logTaskUpserts(tx, userId, [updated.id], { bump: true });
+    await emitStatusChange(tx, userId, before, updated);
     return dto(tx, updated);
   });
 }

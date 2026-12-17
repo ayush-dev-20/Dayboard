@@ -6,6 +6,7 @@ import { assertOwnedProject } from "@/db/mutations/guards";
 import { projectRefsFor } from "@/db/queries/meta";
 import { todos, type NewTodo, type Todo } from "@/db/schema";
 import { AppError } from "@/lib/errors";
+import { emit } from "@/modules/events/emit";
 import { toTodoDTO, type TodoDTO } from "@/lib/tasks/dto";
 import { orderAtTop, orderBetween, renumber } from "@/lib/tasks/ordering";
 import type { CreateTodoInput, UpdateTodoInput } from "@/lib/validations/tasks";
@@ -100,6 +101,18 @@ export async function setTodoComplete(
       .where(owned(userId, id))
       .returning();
     if (!updated) throw new AppError("NOT_FOUND");
+    // Only a todo that really changed from open to done announces it.
+    if (isComplete && !todo.isComplete) {
+      await emit(tx, {
+        type: "todo.completed",
+        entity: { type: "todo", id: updated.id },
+        ownerId: userId,
+        payload: {
+          projectId: updated.projectId ?? undefined,
+          completedAt: (updated.completedAt ?? now).toISOString(),
+        },
+      });
+    }
     return { todo: await todoDto(tx, updated), wasComplete: todo.isComplete };
   });
 }

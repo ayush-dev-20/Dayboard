@@ -16,6 +16,7 @@ const PROTECTED_PREFIXES = [
   "/more",
   "/capture",
   "/review",
+  "/print",
   "/onboarding",
 ];
 

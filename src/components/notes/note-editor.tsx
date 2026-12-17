@@ -9,8 +9,10 @@ import {
   ArrowLeft,
   CircleAlert,
   Copy,
+  Download,
   Ellipsis,
   FilePlus2,
+  FileText,
   Folder,
   FolderInput,
   Info,
@@ -77,7 +79,8 @@ import { TagPicker } from "@/components/workspace/tag-picker";
 import { useIsClient } from "@/hooks/use-browser";
 import type { SaveStatus } from "@/hooks/use-autosave";
 import { isEmptyDoc } from "@/lib/editor/projection";
-import { COPY_NOTE_EVENT } from "@/lib/shortcuts";
+import { COPY_NOTE_EVENT, EXPORT_NOTE_EVENT } from "@/lib/shortcuts";
+import { downloadTextFile, markdownFile, printPathFor } from "@/lib/notes/export";
 import type { TiptapDoc } from "@/lib/editor/types";
 import { clearDraft, readDraft, writeDraft } from "@/lib/notes/draft";
 import { subNotesWord } from "@/lib/notes/cascade";
@@ -749,6 +752,43 @@ export function NoteEditor({
     if (await copyToClipboard(flavours, kind)) toast("Copied");
     else toast.error("Couldn't copy. Select the text and copy it instead.");
   }
+  // Download as Markdown / Export as PDF. The file is made in the browser from the document on screen; the PDF is the
+  // note's print page, opened after the latest edit is saved so the two agree.
+  async function exportNote(kind: "markdown" | "pdf") {
+    const editor = editorRef.current;
+    if (!editor) return;
+    if (kind === "markdown") {
+      const file = markdownFile(title, editor.getJSON() as TiptapDoc, clientNoteRefs());
+      if (downloadTextFile(file)) toast("Downloaded");
+      else toast.error("Couldn't download the file.");
+      return;
+    }
+    // Opened inside the click so a pop-up blocker allows it; pointed at the page once the save is done.
+    const tab = window.open("", "_blank");
+    await saveBeforeComment();
+    const id = noteId;
+    if (!id) {
+      tab?.close();
+      toast.error("Start writing first, then export.");
+      return;
+    }
+    const url = printPathFor(id);
+    if (tab) tab.location.href = url;
+    else if (!window.open(url, "_blank"))
+      toast.error("Allow pop-ups for this site to export as PDF.");
+  }
+  const exportNoteRef = useRef(exportNote);
+  useEffect(() => {
+    exportNoteRef.current = exportNote;
+  });
+  useEffect(() => {
+    const onExport = (event: Event) => {
+      const kind = (event as CustomEvent<{ kind?: "markdown" | "pdf" }>).detail?.kind ?? "markdown";
+      void exportNoteRef.current(kind);
+    };
+    window.addEventListener(EXPORT_NOTE_EVENT, onExport);
+    return () => window.removeEventListener(EXPORT_NOTE_EVENT, onExport);
+  }, []);
   const copyNoteRef = useRef(copyNote);
   useEffect(() => {
     copyNoteRef.current = copyNote;
@@ -973,6 +1013,16 @@ export function NoteEditor({
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void copyNote("markdown")}>
                   <Copy strokeWidth={1.5} aria-hidden /> Copy as Markdown
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void exportNote("markdown")}>
+                  <Download strokeWidth={1.5} aria-hidden /> Download as Markdown
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!noteId}
+                  title={noteId ? undefined : needsNote}
+                  onSelect={() => void exportNote("pdf")}
+                >
+                  <FileText strokeWidth={1.5} aria-hidden /> Export as PDF
                 </DropdownMenuItem>
                 {aiEnabled ? (
                   <>

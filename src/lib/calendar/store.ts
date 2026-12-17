@@ -17,6 +17,7 @@ import { openToken, sealToken } from "./crypto";
 import { calendarKeys } from "./keyring";
 import { getCalendarProvider } from "./providers";
 import type { TokenSet } from "./types";
+import { emit } from "@/modules/events/emit";
 
 // Accounts, calendars and the event cache for one person (V2 feature 12 §2, §8). Every query carries the
 // person's id. Tokens are sealed here and opened only in `accessTokenFor`; nothing in this file logs them.
@@ -64,34 +65,44 @@ export async function connectAccount(userId: string, tokens: TokenSet): Promise<
     ? sealToken(tokens.refreshToken, calendarKeys(), tokenContext(userId, providerAccountId))
     : existing!.refreshTokenEnc;
 
-  const [account] = await db
-    .insert(calendarAccounts)
-    .values({
-      userId,
-      provider: "GOOGLE",
-      providerAccountId,
-      email: tokens.account.email,
-      refreshTokenEnc,
-      scopes: tokens.scopes,
-      status: "ACTIVE",
-    })
-    .onConflictDoUpdate({
-      target: [
-        calendarAccounts.userId,
-        calendarAccounts.provider,
-        calendarAccounts.providerAccountId,
-      ],
-      set: {
-        email: tokens.account.email,
+  const googleAccount = tokens.account;
+  const account = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(calendarAccounts)
+      .values({
+        userId,
+        provider: "GOOGLE",
+        providerAccountId,
+        email: googleAccount.email,
         refreshTokenEnc,
         scopes: tokens.scopes,
         status: "ACTIVE",
-        lastError: null,
-        connectedAt: new Date(),
-      },
-    })
-    .returning();
-  if (!account) throw new AppError("INTERNAL_ERROR");
+      })
+      .onConflictDoUpdate({
+        target: [
+          calendarAccounts.userId,
+          calendarAccounts.provider,
+          calendarAccounts.providerAccountId,
+        ],
+        set: {
+          email: googleAccount.email,
+          refreshTokenEnc,
+          scopes: tokens.scopes,
+          status: "ACTIVE",
+          lastError: null,
+          connectedAt: new Date(),
+        },
+      })
+      .returning();
+    if (!row) throw new AppError("INTERNAL_ERROR");
+    await emit(tx, {
+      type: "calendar.connected",
+      entity: { type: "account", id: row.id },
+      ownerId: userId,
+      payload: { provider: "GOOGLE" },
+    });
+    return row;
+  });
 
   await refreshCalendars(account, tokens.accessToken, !existing);
   await enqueueAccountSync(userId, account.id);

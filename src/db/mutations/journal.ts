@@ -6,6 +6,7 @@ import { notes } from "@/db/schema";
 import { journalTitle } from "@/lib/dates/journal";
 import type { TiptapDoc } from "@/lib/editor/types";
 import { AppError } from "@/lib/errors";
+import { emit } from "@/modules/events/emit";
 
 // Writes of the journal (V3 feature 02 §4). An entry is a note that carries a date, so everything about its text,
 // title, tags, project, Trash and links is the note's own code; this file only creates one. The date is chosen by
@@ -47,6 +48,12 @@ export async function createJournalEntry(
       .returning({ id: notes.id, version: notes.version });
     if (created) {
       await syncNoteLinks(tx, userId, { type: "NOTE", id: created.id }, doc, titles);
+      await emit(tx, {
+        type: "journal.entry_created",
+        entity: { type: "note", id: created.id },
+        ownerId: userId,
+        payload: { journalDate: date },
+      });
       return { outcome: "created", id: created.id, version: created.version, date };
     }
 

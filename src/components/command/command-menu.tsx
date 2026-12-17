@@ -11,6 +11,7 @@ import {
   CheckSquare,
   CircleCheck,
   Copy,
+  Download,
   FileText,
   Folder,
   History,
@@ -33,7 +34,7 @@ import { useVoiceAvailable } from "@/components/voice/use-voice-available";
 import { requestVoice } from "@/components/voice/voice-context";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { ProjectToken } from "@/components/workspace/tokens";
-import { COPY_NOTE_EVENT } from "@/lib/shortcuts";
+import { COPY_NOTE_EVENT, EXPORT_NOTE_EVENT } from "@/lib/shortcuts";
 import { forgetSearches, readRecentSearches, rememberSearch } from "@/lib/search/recent";
 import { openParam, pruneRecentItems, readRecentItems } from "@/lib/search/recent-items";
 import { looksLikeQuestion, parseQuery } from "@/lib/search/query";
@@ -218,6 +219,11 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
   function copyNote(kind: "note" | "markdown") {
     close();
     window.dispatchEvent(new CustomEvent(COPY_NOTE_EVENT, { detail: { kind } }));
+  }
+
+  function exportNote(kind: "markdown" | "pdf") {
+    close();
+    window.dispatchEvent(new CustomEvent(EXPORT_NOTE_EVENT, { detail: { kind } }));
   }
 
   // Continues the question and its answer as a conversation on the Assistant page (feature 11 §2).
@@ -529,6 +535,30 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                             aria-hidden
                           />{" "}
                           Copy as Markdown
+                        </Command.Item>
+                        <Command.Item
+                          value="download-note-markdown"
+                          onSelect={() => exportNote("markdown")}
+                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
+                        >
+                          <Download
+                            className="size-4 text-muted-foreground"
+                            strokeWidth={1.5}
+                            aria-hidden
+                          />{" "}
+                          Download as Markdown
+                        </Command.Item>
+                        <Command.Item
+                          value="export-note-pdf"
+                          onSelect={() => exportNote("pdf")}
+                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
+                        >
+                          <FileText
+                            className="size-4 text-muted-foreground"
+                            strokeWidth={1.5}
+                            aria-hidden
+                          />{" "}
+                          Export as PDF
                         </Command.Item>
                       </>
                     ) : null}

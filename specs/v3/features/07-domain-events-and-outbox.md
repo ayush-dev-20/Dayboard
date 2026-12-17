@@ -2,6 +2,35 @@
 
 > **Build position: seventh V3 feature** (V3 plan phase 5). It is the base for automations (08) and for several later consumers. It depends on the **background worker, V2 feature 08**, which is not built yet. Behaviour is in V3 technical spec §5; there is no product-spec section because nothing here is visible to a person. Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-17)
+
+Checked against the code and `agent_docs/` before building. Where this table disagrees with the sections below, **this table wins**. Rows marked "mine" are my calls, open to a veto.
+
+| Spec says | Codebase reality | Resolution |
+|---|---|---|
+| "depends on the background worker, V2 feature 08, which is not built yet" | Built: `jobs`, `job_schedules`, worker, scheduler, tick route (`background-worker-and-jobs_v2.md`, ADR 0009). On production only tick mode runs, driven by a GitHub cron that fires every 2 to 5 hours, not every 5 s. | ✅ Build on it. Events reach consumers within seconds on a worker host, and at tick cadence on Vercel. No production consumer exists until feature 08, so this costs nothing yet. (mine) |
+| "ADR 0020" | ADRs 0001 to 0019 and 0026 to 0029 exist; 0020 to 0025 are free. | ✅ ADR 0020 as named. |
+| "Wrapping the listed mutations in `db.transaction` is the main work" | Almost every mutation already opens `db.transaction` and holds a `tx` (`src/db/mutations/*`, `inTransaction`). Emitting is one line inside it. No refactor is needed. | ✅ Emit inside the existing transactions; nothing is rewritten. |
+| `actor_id` is "the owner, a collaborator, or NULL" | Mutations take the **owner's** id (`ownerFor` result). The acting person is not passed down. | ✅ An ambient event context (`AsyncLocalStorage`) carries correlation id, actor, source and depth. `runAction` opens it; `requireUser()` fills in the actor. Jobs and sync push open their own. With no context the event is `SYSTEM`, actor `NULL`. (mine) |
+| "takes the `correlation_id` from the request context" | No such context exists. Only the `x-request-id` header set in `src/proxy.ts`; jobs have a `correlation_id` text column. | ✅ New context module (above). Request id when it is a UUID, otherwise a fresh one. |
+| "Mutations inside offline sync emit with `source: SYNC`" | Sync push applies ops through the same mutations inside `withDevice`. | ✅ `source` is `SYNC` whenever a device id is in context. No new emit path. |
+| `events.dispatch` reads events "after the last handled `seq`" | `bigserial` values are taken at insert, but commit order differs, so a cursor on `seq` alone can skip an event that commits late. | ✅ Each event also records `tx_id` (`pg_current_xact_id()`). The dispatcher reads only events whose `tx_id` is below the oldest running transaction, ordered by `(tx_id, seq)`, and keeps its cursor there. One extra column and one cursor row. (mine) |
+| "a trigger rejects UPDATE and DELETE" and "account deletion cascades; `actor_id` is nulled" | Both of those are an `UPDATE`/`DELETE` fired by a foreign key. A blunt trigger would block account deletion. | ✅ The trigger allows an `UPDATE` that only sets `actor_id` to `NULL`, and a `DELETE` made by a foreign-key cascade or inside the prune function (a session flag). (mine) |
+| Every 5 s dispatch schedule | Neon's free compute allowance already ran out once (V3 feature 06 session). A 5 s poll that wakes the database all day would do it again, and the scheduler itself only looks every 15 s. | ✅ One job, `events.process` (fan-out then delivery), on `every 15s`, seeded by migration 0030. It is a single cheap query when nothing is new. No enqueue inside the emitting transaction (every mutation would contend on one `dedupe_key`). `EVENT_DISPATCH_INTERVAL_SECONDS` is dropped: the cadence is data in `job_schedules`. (mine) |
+| "kicked at the end of a request through the tick endpoint on serverless" | The tick route is protected by a secret and meant for a cron, not for browsers. | ⏸ Deferred. On Vercel the job waits for the next tick. Recorded in "What was deferred". |
+| `todo.completed`, `note.*`, `project.*`, `comment.created`, `journal.entry_created` | All have a clear single write path (`todos.ts`, `notes.ts`, `note-tree.ts`, `templates.ts`, `projects.ts`, `journal.ts`, `modules/comments`, `modules/sharing`). | ✅ Emit from those. `task.*` also from sync push and the AI/voice/inbox paths for free, because they call the same mutations. |
+| `project.shared` | A person gets access when an invitation is accepted (a grant row is written). | ✅ Emitted when the grant is created, with the role. |
+| `calendar.connected`, `automation.triggered` | Calendar connect exists (`src/lib/calendar/store.ts`); there is no automation yet (feature 08). | ✅ `calendar.connected` is emitted. `automation.triggered` is in the catalogue (so feature 08 can use it) but nothing emits it yet: a dormant seam, do not remove. |
+| "a test-only read endpoint, disabled in production" for E2E | E2E tests already read the database directly (`e2e/db.ts`). | ✅ A DB helper instead of an endpoint: nothing extra ships to production. (mine) |
+| `pnpm events:status`, `events:retry` | `package.json` has `worker`, `db:*`; scripts live in `scripts/`. | ✅ Two `tsx` scripts. |
+| "Packages: none" | True: Postgres, Zod, the jobs lib and `uuidv7` cover it. | ✅ |
+
+**Blast radius:** 0 call sites change. Emitting lives inside 10 mutation files and 2 service modules; the 30-odd callers of those mutations are untouched.
+
+**Reuse (do not rebuild):** `enqueue` and the job registry (`src/lib/jobs/`), `PermanentError`/`RetryAfter` (`src/lib/jobs/types.ts`), `inTransaction`/`Tx`/`Executor` (`src/db/executor.ts`), `uuidv7` (`src/lib/ids.ts`), `withDevice`/`currentDeviceId` (`src/lib/sync/change-log.ts`), `resolveAccess` (consumers re-check access with it), the logger and its redaction.
+
+---
+
 ## 1. Scope
 
 - A closed **catalogue of domain events** with a Zod payload schema each: "a task was completed", "a note was created".
@@ -173,15 +202,15 @@ await db.transaction(async (tx) => {
 
 ## 11. Definition of done
 
-- [ ] V2 feature 08 (worker) is built, or tick mode is available on the target host
-- [ ] ADR 0020 written before building: events as the outbox, deliveries table, at-least-once with idempotent consumers, the closed catalogue, retention
-- [ ] The catalogue's events are emitted from the real mutations inside their transactions, proven by the mutation registry test
-- [ ] Consumers receive each event at least once and act once; retries, back-off and dead-lettering work
-- [ ] No event payload holds titles, text or other private content
-- [ ] The loop guard and correlation/causation ids work and are tested
-- [ ] Retention and the status script work
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/domain-events-and-outbox_v3.md` written and indexed; an "As built" section here lists every deviation
+- [x] V2 feature 08 (worker) is built, or tick mode is available on the target host
+- [x] ADR 0020 written before building: events as the outbox, deliveries table, at-least-once with idempotent consumers, the closed catalogue, retention
+- [x] The catalogue's events are emitted from the real mutations inside their transactions, proven by the mutation registry test
+- [x] Consumers receive each event at least once and act once; retries, back-off and dead-lettering work
+- [x] No event payload holds titles, text or other private content
+- [x] The loop guard and correlation/causation ids work and are tested
+- [x] Retention and the status script work
+- [~] `pnpm lint`, `typecheck`, `test:integration` and `build` pass; `test` has one known timing flake (`clipboard-html` speed); the desktop `test:e2e` run passes after re-running 7 load flakes alone; the phone project was not run
+- [x] `agent_docs/domain-events-and-outbox_v3.md` written and indexed; an "As built" section here lists every deviation
 
 ---
 
@@ -192,3 +221,17 @@ await db.transaction(async (tx) => {
 - A user-facing event viewer.
 - Table partitioning (until metrics show it).
 - Events for every table; only the catalogue above.
+
+---
+
+## 13. As built (deviations from this document)
+
+- **Section 0 above is the reality check.** Everything below is what changed from the text of §1 to §12.
+- **Dispatch** runs as one job, `events.process`, every 15 s (fan-out, then delivery); there is no `events.dispatch`/`events.deliver` pair and no `EVENT_DISPATCH_INTERVAL_SECONDS`. The cursor is a `(tx_id, seq)` pair in `event_cursors`, and only events from transactions older than every running one are read (ADR 0020).
+- **Added columns/tables:** `domain_events.tx_id` (`xid8`), `event_cursors`. A delivery's `next_attempt_at` doubles as its 5-minute lease while `RUNNING`.
+- **Append-only trigger** also allows `actor_id` to be set to `NULL` and a delete made by a foreign-key cascade, so account deletion works; `prune_domain_events(days)` is the one other door.
+- **Catalogue:** as listed, plus `granteeId` on `project.shared`. `project.shared` is written when an invitation is accepted. `task.completed` also writes `task.status_changed`; a recurring completion writes `task.created` for the next occurrence and its subtask copies; a journal entry writes `journal.entry_created` only.
+- **Context:** `actor_id` comes from `requireUser()` through an ambient context rather than a parameter on every mutation. Sync push events are `source = SYNC`; job events are `SYSTEM`; work done by a consumer carries `source = CONSUMER:<name>`, `causation_id` and `depth + 1`.
+- **Errors:** consumer errors carry a code only (`RetryableError`, `PermanentError`, `SkipDelivery`); anything else is stored as `UNEXPECTED`. Five attempts means five tries in total (the 6 h wait is used only when `EVENT_MAX_ATTEMPTS` is raised).
+- **E2E** reads the log through the test database helper (`e2e/db.ts`), not a test-only endpoint, so nothing extra exists in production.
+- **Not built:** the end-of-request kick through the tick endpoint, metrics beyond `eventStatus()` and `loopGuardHits()`, and any built-in consumer (feature 08's `automation.match` is the first).

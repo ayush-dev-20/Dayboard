@@ -5,6 +5,7 @@ import { inTransaction, type Executor, type Tx } from "@/db/executor";
 import { notes } from "@/db/schema";
 import { isUniqueViolation } from "@/db/mutations/reused-id";
 import { AppError } from "@/lib/errors";
+import { emit } from "@/modules/events/emit";
 import { uuidv7 } from "@/lib/ids";
 import {
   cascadeSet,
@@ -186,6 +187,12 @@ export async function createSubNote(
         sortOrder: notes.sortOrder,
       });
     if (!created) throw new AppError("INTERNAL_ERROR");
+    await emit(tx, {
+      type: "note.created",
+      entity: { type: "note", id: created.id },
+      ownerId: userId,
+      payload: { projectId: created.projectId ?? undefined, parentNoteId: parent.id },
+    });
     return created;
   });
 }

@@ -35,6 +35,8 @@
     "collab": "node scripts/build-collab.mjs && node --env-file-if-exists=.env.local dist/collab.mjs",
     "build:collab": "node scripts/build-collab.mjs",
     "worker": "tsx --conditions=react-server src/worker/index.ts",
+    "events:status": "tsx --conditions=react-server scripts/events-status.ts",
+    "events:retry": "tsx --conditions=react-server scripts/events-retry.ts",
     "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --format=esm --target=node24 --conditions=react-server --outfile=dist/worker.mjs --log-level=warning \"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
   "lint-staged": {

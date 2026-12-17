@@ -7,6 +7,7 @@ import { projectDoc, syncNoteLinks } from "@/db/mutations/note-links";
 import { orderAtTopOf } from "@/db/mutations/note-tree";
 import { noteCollabDocs, notes, taskNotes } from "@/db/schema";
 import { env } from "@/lib/env";
+import { emit } from "@/modules/events/emit";
 import { AppError } from "@/lib/errors";
 import { noteEditorIds } from "@/modules/permissions/editors";
 import { orderBetween, renumber } from "@/lib/tasks/ordering";
@@ -53,6 +54,21 @@ async function assertNotLive(executor: Executor, noteId: string): Promise<void> 
 
 const EMPTY_DOC: TiptapDoc = { type: "doc", content: [] };
 
+/** `note.updated` for a save. Coalesced inside `emit`: at most one per note every five minutes. */
+async function emitNoteUpdated(
+  tx: Tx,
+  ownerId: string,
+  id: string,
+  projectId: string | null,
+): Promise<void> {
+  await emit(tx, {
+    type: "note.updated",
+    entity: { type: "note", id },
+    ownerId,
+    payload: { projectId: projectId ?? undefined },
+  });
+}
+
 function owned(userId: string, id: string, includeDeleted = false) {
   return and(
     eq(notes.id, id),
@@ -63,7 +79,7 @@ function owned(userId: string, id: string, includeDeleted = false) {
 
 export async function createNote(
   userId: string,
-  input: CreateNoteInput & { createdBy?: string | null },
+  input: CreateNoteInput & { createdBy?: string | null; fromTemplateId?: string | null },
   outer?: Tx,
 ): Promise<{ id: string; version: number }> {
   return inTransaction(outer, async (tx) => {
@@ -92,6 +108,15 @@ export async function createNote(
     if (input.linkTaskId) {
       await tx.insert(taskNotes).values({ taskId: input.linkTaskId, noteId: created.id, userId });
     }
+    await emit(tx, {
+      type: "note.created",
+      entity: { type: "note", id: created.id },
+      ownerId: userId,
+      payload: {
+        projectId: input.projectId ?? undefined,
+        fromTemplateId: input.fromTemplateId ?? undefined,
+      },
+    });
     return created;
   });
 }
@@ -137,9 +162,14 @@ export async function saveNoteContent(
         version: sql`${notes.version} + 1`,
       })
       .where(and(owned(userId, input.id), eq(notes.version, input.baseVersion)))
-      .returning({ version: notes.version, updatedAt: notes.updatedAt });
+      .returning({
+        version: notes.version,
+        updatedAt: notes.updatedAt,
+        projectId: notes.projectId,
+      });
     if (!row) return conflictOrMissing(tx, userId, input.id);
     await syncNoteLinks(tx, userId, { type: "NOTE", id: input.id }, doc, titles);
+    await emitNoteUpdated(tx, userId, input.id, row.projectId);
     return { outcome: "saved", version: row.version, updatedAt: row.updatedAt.toISOString() };
   });
 }
@@ -170,17 +200,28 @@ export async function saveNoteTitle(
   input: { id: string; title: string; baseVersion: number; updatedBy?: string | null },
 ): Promise<SaveResult> {
   await assertNotLive(db, input.id);
-  const [row] = await db
-    .update(notes)
-    .set({
-      title: input.title,
-      updatedByUserId: input.updatedBy ?? null,
-      version: sql`${notes.version} + 1`,
-    })
-    .where(and(owned(userId, input.id), eq(notes.version, input.baseVersion)))
-    .returning({ version: notes.version, updatedAt: notes.updatedAt });
-  if (!row) return conflictOrMissing(db, userId, input.id);
-  return { outcome: "saved", version: row.version, updatedAt: row.updatedAt.toISOString() };
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(notes)
+      .set({
+        title: input.title,
+        updatedByUserId: input.updatedBy ?? null,
+        version: sql`${notes.version} + 1`,
+      })
+      .where(and(owned(userId, input.id), eq(notes.version, input.baseVersion)))
+      .returning({
+        version: notes.version,
+        updatedAt: notes.updatedAt,
+        projectId: notes.projectId,
+      });
+    if (!row) return conflictOrMissing(tx, userId, input.id);
+    await emitNoteUpdated(tx, userId, input.id, row.projectId);
+    return {
+      outcome: "saved",
+      version: row.version,
+      updatedAt: row.updatedAt.toISOString(),
+    } as const;
+  });
 }
 
 /** Emoji only here; the project goes through `assignToProject`. Does not touch `version`. */
@@ -227,9 +268,10 @@ export async function projectNoteFromLive(
         version: sql`${notes.version} + 1`,
       })
       .where(owned(owner, input.id))
-      .returning({ version: notes.version });
+      .returning({ version: notes.version, projectId: notes.projectId });
     if (!row) return null;
     await syncNoteLinks(tx, owner, { type: "NOTE", id: input.id }, doc, titles);
+    await emitNoteUpdated(tx, owner, input.id, row.projectId);
     return { version: row.version };
   });
 }

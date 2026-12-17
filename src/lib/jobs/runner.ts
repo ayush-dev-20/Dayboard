@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { jobs, type Job } from "@/db/schema";
 import { logger } from "@/lib/logger";
+import { correlationIdFrom, withEventContext } from "@/modules/events/context";
 import { extendLock } from "./claim";
 import { findHandler } from "./registry";
 import { backoffMs, redactError } from "./retry";
@@ -92,7 +93,17 @@ export async function runClaimed(
   };
 
   try {
-    await handler.run(context, parsed.data);
+    // Events written by this job carry its correlation id, as the system acting.
+    await withEventContext(
+      {
+        correlationId: correlationIdFrom(job.correlationId ?? job.id),
+        actorId: null,
+        source: "SYSTEM",
+        depth: 0,
+        causationId: null,
+      },
+      () => handler.run(context, parsed.data),
+    );
     const kept = await finish(workerId, job, {
       status: "SUCCEEDED",
       finishedAt: new Date(),

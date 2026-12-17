@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
 import { safeNextPath } from "@/lib/redirects";
+import { noteActor } from "@/modules/events/context";
 
 /** Resolved once per request, however many components ask for it. */
 export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }));
@@ -39,6 +40,9 @@ export async function requireUser(options: { redirect?: boolean } = {}): Promise
     }
     throw new AppError("UNAUTHENTICATED");
   }
+
+  // Events written during this action or request name this person as the actor.
+  noteActor(session.user.id);
 
   return {
     id: session.user.id,
