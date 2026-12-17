@@ -22,6 +22,7 @@ export default defineConfig({
     env: {
       NODE_ENV: "test",
       DATABASE_URL: process.env.E2E_DATABASE_URL ?? "postgres://localhost:5432/dayboard_test",
+      MCP_ENABLED: "true",
       BETTER_AUTH_SECRET: "integration-tests-only-secret-0123456789abcdef",
       BETTER_AUTH_URL: "http://localhost:3000",
       NEXT_PUBLIC_APP_URL: "http://localhost:3000",

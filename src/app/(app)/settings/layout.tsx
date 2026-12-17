@@ -8,7 +8,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
     <PageContainer>
       <PageHeader title="Settings" className="mb-4" />
       <div className="max-w-[720px]">
-        <SettingsTabs showCalendar={env.calendarAvailable} />
+        <SettingsTabs showCalendar={env.calendarAvailable} showConnections={env.mcpEnabled} />
         {children}
       </div>
     </PageContainer>

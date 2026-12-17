@@ -37,6 +37,7 @@
     "worker": "tsx --conditions=react-server src/worker/index.ts",
     "events:status": "tsx --conditions=react-server scripts/events-status.ts",
     "events:retry": "tsx --conditions=react-server scripts/events-retry.ts",
+    "mcp": "node scripts/mcp-stdio.mjs",
     "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --format=esm --target=node24 --conditions=react-server --outfile=dist/worker.mjs --log-level=warning \"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
   "lint-staged": {

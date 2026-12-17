@@ -19,6 +19,8 @@ export type WorkspaceValue = {
   aiEnabled: boolean;
   /** Show the floating chat button (feature 11 §6A). Off hides only the button. */
   assistantLauncher: boolean;
+  /** "Do this for me" runs are available to this person (V3 feature 09): AI is on and so are agent runs. */
+  agentEnabled: boolean;
   /** File storage is configured: attachments, image and file blocks are shown (feature 09). */
   filesEnabled: boolean;
   /** Voice capture is on: storage, a provider that takes audio, AI and the person's switch (feature 13). */
@@ -42,6 +44,7 @@ const WorkspaceContext = createContext<WorkspaceValue>({
   counts: { today: 0, inbox: 0, reminders: 0 },
   aiEnabled: false,
   assistantLauncher: true,
+  agentEnabled: false,
   filesEnabled: false,
   voiceEnabled: false,
   canvases: [],

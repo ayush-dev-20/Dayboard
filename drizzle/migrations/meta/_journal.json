@@ -225,6 +225,20 @@
       "when": 1797496530319,
       "tag": "0031_automation_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797507836220,
+      "tag": "0032_agent_runtime",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797508176376,
+      "tag": "0033_agent_plan_lease",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import { canUnlink, isSessionFresh, LAST_METHOD_MESSAGE } from "@/lib/auth-metho
 import { AppError } from "@/lib/errors";
 import { recomputeAllReminders } from "@/lib/notifications/reminders";
 import { requireUser } from "@/lib/session";
+import { revokeAllTokens } from "@/modules/agents/mcp/tokens";
 import {
   changeEmailSchema,
   changePasswordSchema,
@@ -76,6 +77,8 @@ export async function updatePreferences(input: unknown): Promise<ActionResult> {
       // A new time zone moves every reminder (feature 14 §3): "14:30" is 14:30 wherever the person now is.
       if (values.timezone) await recomputeAllReminders(tx, user.id);
     });
+    // Switching outside AI tools off ends every token at once, not only the next call.
+    if (values.mcpEnabled === false) await revokeAllTokens(user.id);
 
     revalidatePath("/", "layout");
   });

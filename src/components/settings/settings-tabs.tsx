@@ -12,12 +12,23 @@ const TABS = [
   { href: "/settings/tags", label: "Tags" },
   { href: "/settings/notifications", label: "Notifications", short: "Alerts" },
   { href: "/settings/calendar", label: "Calendar" },
+  { href: "/settings/connections", label: "Connections", short: "Tools" },
   { href: "/settings/app", label: "App" },
 ] as const;
 
-export function SettingsTabs({ showCalendar = false }: { showCalendar?: boolean }) {
+export function SettingsTabs({
+  showCalendar = false,
+  showConnections = false,
+}: {
+  showCalendar?: boolean;
+  showConnections?: boolean;
+}) {
   const pathname = usePathname();
-  const tabs = TABS.filter((tab) => showCalendar || tab.href !== "/settings/calendar");
+  const tabs = TABS.filter(
+    (tab) =>
+      (showCalendar || tab.href !== "/settings/calendar") &&
+      (showConnections || tab.href !== "/settings/connections"),
+  );
 
   return (
     <nav aria-label="Settings sections" className="border-b border-border">

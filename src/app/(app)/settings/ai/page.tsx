@@ -14,9 +14,14 @@ export const metadata: Metadata = { title: "AI assistant" };
 
 export default async function AiSettingsPage() {
   const user = await requireUser({ redirect: true });
-  const { aiEnabled, assistantLauncher, timezone, voiceCaptureEnabled } = await getPreferences(
-    user.id,
-  );
+  const {
+    aiEnabled,
+    assistantLauncher,
+    timezone,
+    voiceCaptureEnabled,
+    agentEnabled,
+    agentAutoReversible,
+  } = await getPreferences(user.id);
   const used = await countToday(user.id, timezone);
   const semantic = await indexStatus(user.id);
 
@@ -29,6 +34,9 @@ export default async function AiSettingsPage() {
         provider={env.aiProvider}
         used={used}
         limit={getLimits().perDay}
+        initialAgent={agentEnabled}
+        initialAutoReversible={agentAutoReversible}
+        agentAvailable={env.agentEnabled}
       />
       <SemanticSearchSettings
         initial={semantic}

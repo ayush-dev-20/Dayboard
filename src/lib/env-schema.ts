@@ -96,6 +96,30 @@ const rawSchema = z.object({
     blankToUndefined,
     z.coerce.number().int().min(1).max(100000).default(100),
   ),
+  // AI agent runs (V3 feature 09 §7). Off with AGENT_ENABLED=false for everyone. A person may start this many runs a day.
+  AGENT_ENABLED: z.preprocess(blankToUndefined, z.enum(["true", "false"]).default("true")),
+  AGENT_DAILY_LIMIT: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(1).max(1000).default(10),
+  ),
+  AGENT_MAX_STEPS: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(1).max(30).default(12),
+  ),
+  AGENT_RUN_TIMEOUT_SECONDS: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(10).max(290).default(180),
+  ),
+  // External AI tools (V3 feature 09 §7A, ADR 0025). Off: the endpoint answers 404 and Settings hides the tab.
+  MCP_ENABLED: z.preprocess(blankToUndefined, z.enum(["true", "false"]).default("false")),
+  MCP_RATE_PER_MINUTE: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(1).max(10000).default(60),
+  ),
+  MCP_DAILY_LIMIT: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(1).max(1000000).default(2000),
+  ),
   // Files (V2 feature 09). Empty means the feature is hidden. `s3` is any S3-compatible service
   // (Backblaze B2 in V2); `memory` is for tests; `disk` is for local development only.
   STORAGE_DRIVER: z.preprocess(blankToUndefined, z.enum(["s3", "memory", "disk"]).optional()),
@@ -315,6 +339,8 @@ export function parseEnv(
     storageAvailable: storageDriver !== null,
     storageForcePathStyle: v.STORAGE_FORCE_PATH_STYLE === "true",
     sharingEnabled: v.SHARING_ENABLED === "true",
+    agentEnabled: v.AGENT_ENABLED === "true",
+    mcpEnabled: v.MCP_ENABLED === "true",
     // Live editing needs sharing, a URL and both secrets.
     collabEnabled:
       v.SHARING_ENABLED === "true" &&

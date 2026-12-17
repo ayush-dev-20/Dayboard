@@ -15,6 +15,7 @@ export default async function PrintLayout({ children }: { children: React.ReactN
         counts: { today: 0, inbox: 0, reminders: 0 },
         aiEnabled: false,
         assistantLauncher: false,
+        agentEnabled: false,
         filesEnabled: env.storageAvailable,
         voiceEnabled: false,
         canvases: [],

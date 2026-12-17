@@ -206,10 +206,14 @@ export function runAssistantTurn(args: {
   /** Plain-data copy of the request, for the mock provider only. */
   fixture?: unknown;
   signal?: AbortSignal;
+  /** Which feature the usage row is recorded under. The agent runtime (V3 feature 09) uses `AGENT_RUN`. */
+  feature?: "ASSISTANT" | "AGENT_RUN";
+  /** A longer limit than one chat turn gets. */
+  timeoutMs?: number;
 }): AssistantSession {
   const provider = getProvider();
   const started = Date.now();
-  const timeout = AbortSignal.timeout(ASSISTANT_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(args.timeoutMs ?? ASSISTANT_TIMEOUT_MS);
   const signal = args.signal ? AbortSignal.any([args.signal, timeout]) : timeout;
   const turn = provider.runAssistantTurn({
     system: args.system,
@@ -229,10 +233,10 @@ export function runAssistantTurn(args: {
       ]);
       await recordUsage({
         userId: args.userId,
-        feature: "ASSISTANT",
+        feature: args.feature ?? "ASSISTANT",
         provider: provider.id,
         model: turn.modelUsed?.() ?? provider.modelName("main"),
-        promptVersion: PROMPT_VERSIONS.ASSISTANT,
+        promptVersion: PROMPT_VERSIONS[args.feature ?? "ASSISTANT"],
         status: ok || args.signal?.aborted ? "SUCCESS" : "PROVIDER_ERROR",
         latencyMs: Date.now() - started,
         tokens,

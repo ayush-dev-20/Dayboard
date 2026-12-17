@@ -44,6 +44,11 @@ export const userPreferences = pgTable(
     // null for the last day of the person's week; `hour` is local.
     // V3 feature 06: an email when someone mentions the person in a comment (off by default; names the actor and the kind
     // of item only).
+    // V3 feature 09: "Do this for me" runs (on by default; they need AI), reversible changes applied without asking
+    // (off), and other AI tools reaching the workspace through MCP (off).
+    agentEnabled: boolean("agent_enabled").notNull().default(true),
+    agentAutoReversible: boolean("agent_auto_reversible").notNull().default(false),
+    mcpEnabled: boolean("mcp_enabled").notNull().default(false),
     emailOnMention: boolean("email_on_mention").notNull().default(false),
     weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
     weeklyReviewDay: smallint("weekly_review_day"),

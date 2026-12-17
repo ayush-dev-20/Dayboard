@@ -45,6 +45,10 @@ export const updatePreferencesSchema = z.strictObject({
   weeklyReviewHour: z.number().int().min(0).max(23).optional(),
   // V3 feature 06: an email when someone mentions the person in a comment.
   emailOnMention: z.boolean().optional(),
+  // V3 feature 09: agent runs, applying small reversible changes without asking, and outside AI tools (MCP).
+  agentEnabled: z.boolean().optional(),
+  agentAutoReversible: z.boolean().optional(),
+  mcpEnabled: z.boolean().optional(),
 });
 
 export const changeEmailSchema = z.object({

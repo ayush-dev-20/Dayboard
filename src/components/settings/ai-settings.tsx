@@ -16,6 +16,10 @@ type Props = {
   /** AI actions used today (rate-limited attempts don't count) and the daily limit. */
   used: number;
   limit: number;
+  /** V3 feature 09: the agent ("Do this for me") and what it may do without asking. */
+  initialAgent: boolean;
+  initialAutoReversible: boolean;
+  agentAvailable: boolean;
 };
 
 const PROVIDER_NAME = {
@@ -36,9 +40,32 @@ export function AiSettings({
   provider,
   used,
   limit,
+  initialAgent,
+  initialAutoReversible,
+  agentAvailable,
 }: Props) {
   const [enabled, setEnabled] = useState(initialEnabled);
   const [launcher, setLauncher] = useState(initialLauncher);
+  const [agent, setAgent] = useState(initialAgent);
+  const [auto, setAuto] = useState(initialAutoReversible);
+
+  async function changeAgent(next: boolean) {
+    setAgent(next);
+    const result = await updatePreferences({ agentEnabled: next });
+    if (!result.ok) {
+      setAgent(!next);
+      toast.error(result.error.message);
+    }
+  }
+
+  async function changeAuto(next: boolean) {
+    setAuto(next);
+    const result = await updatePreferences({ agentAutoReversible: next });
+    if (!result.ok) {
+      setAuto(!next);
+      toast.error(result.error.message);
+    }
+  }
 
   async function changeLauncher(next: boolean) {
     setLauncher(next);
@@ -78,6 +105,29 @@ export function AiSettings({
             aria-label="Show the chat button"
           />
         </SettingsRow>
+      ) : null}
+
+      {enabled && available && agentAvailable ? (
+        <>
+          <SettingsRow
+            title="Allow agent runs"
+            description="“Do this for me” on the Assistant page can search, read and plan several steps. It only proposes: nothing changes until you approve."
+          >
+            <Switch checked={agent} onCheckedChange={changeAgent} aria-label="Allow agent runs" />
+          </SettingsRow>
+          {agent ? (
+            <SettingsRow
+              title="Make small reversible changes without asking"
+              description="Off by default. When on, a plan of fewer than 10 creates and edits is applied straight away and can be undone from the audit log. Deleting, archiving in bulk and anything larger always asks first."
+            >
+              <Switch
+                checked={auto}
+                onCheckedChange={changeAuto}
+                aria-label="Make small reversible changes without asking"
+              />
+            </SettingsRow>
+          ) : null}
+        </>
       ) : null}
 
       {available ? (

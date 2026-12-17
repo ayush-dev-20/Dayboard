@@ -1,9 +1,11 @@
 "use client";
 
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, ListChecks, Square } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useWorkspace } from "@/components/workspace/workspace-context";
 import { MESSAGE_MAX, type ContextChip, type ContextRef } from "@/lib/ai/assistant-types";
 import { cn } from "@/lib/utils";
 import { AddItem } from "./add-item";
@@ -55,6 +57,8 @@ export function AssistantChat({ variant, className }: Props) {
   const live = useLiveTurn(threadId);
   const offline = useOffline();
   const pageItem = usePageItem();
+  const router = useRouter();
+  const { agentEnabled } = useWorkspace();
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -254,6 +258,18 @@ export function AssistantChat({ variant, className }: Props) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <AddItem onPick={(item) => void add([{ type: item.type, id: item.id }])} />
+              {agentEnabled && draft.trim() !== "" ? (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    router.push(
+                      `/assistant?mode=run&goal=${encodeURIComponent(draft.trim().slice(0, 1000))}`,
+                    )
+                  }
+                >
+                  <ListChecks strokeWidth={1.5} aria-hidden /> Run as a task
+                </Button>
+              ) : null}
               {remaining <= 500 ? (
                 <span
                   className={cn(

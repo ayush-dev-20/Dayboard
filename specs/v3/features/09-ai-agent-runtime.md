@@ -2,6 +2,43 @@
 
 > **Build position: ninth V3 feature** (V3 plan phase 7). Builds on V2 feature 11 (the assistant and its tools), on feature 08's approvals, and on feature 04's permissions. Behaviour is in V3 product spec §11 (AI agent layer, including §11.1 external AI tools). Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-17)
+
+Checked against the code and `agent_docs/` before building. Where this table disagrees with the sections below, **this table wins**. Rows marked "mine" are my calls, open to a veto.
+
+| Spec says | Codebase reality | Resolution |
+|---|---|---|
+| "The loop runs on the worker (`agent.run`), at most 3 minutes" | Production is Vercel + Neon. The only job caller is a GitHub cron that fires every 2 to 5 hours (`background-worker-and-jobs_v2.md`), so a goal queued for the worker would wait hours. | ✅ Same job and handler (`agent.run`, resumable, safe to run twice), but the start route also runs it **at once** with `after()` (the way `/api/files` already does), and the worker or tick picks it up only if that died. Route `maxDuration` 300. (mine, ADR 0022) |
+| "The V2 assistant's four read tools, moved behind this registry unchanged" | `createAssistantTools` is used by the assistant route, the mock script (`mock-assistant.ts`) and `tests/integration/assistant.test.ts`. Moving them would touch all three. | ✅ Not moved. The registry **wraps** the existing four (`searchWorkspace`, `getItem`, `listTasks`, `findRelated`) with their declarations, so the assistant is untouched and its tests keep passing. |
+| "`src/modules/agents/tools/` one file per tool" | Tools take a `ToolContext` with a `SourceRegistry` (the V2 labels). | ✅ Followed in spirit: `src/modules/agents/tools/` has `read.ts`, `stage.ts`, `registry.ts`; shared pieces in `plan.ts`, `hash.ts`, `limits.ts`. |
+| "`stageArchiveItems` … archive, never delete" | `archiveTask` and `archiveNote` exist. | ✅ Tasks and notes. Archiving needs the same hash-checked approval. |
+| "`getMemories` (feature 10)" | V3 feature 10 (memory controls) is not built. | ✅ Absent from the registry, as the spec says it must be when the feature is unavailable. The registry has one place to add it. |
+| "`getCalendar` registered only when the calendar is connected" | `getStatus(userId)` and `eventsBetween` exist. Event titles are private: planning shows them only when `planning_sees_titles` is on. | ✅ Same rule for the agent: with the switch off the tool returns busy times only. |
+| "`stageCreateComment` registered when feature 06 exists" | `createThread(actorId, …)` calls `requireAccess(…, "comment")`. | ✅ Registered. It is the one stage tool that can reach a shared item the person may comment on. |
+| "The agent reads only what the person may read … (feature 04)" | The V2 assistant queries are owner-only (`user_id = me`); they do not read shared items. | ✅ Owner-only for reads and for every stage tool except comments (narrower than the spec, never wider). Reading shared items waits for a later change. |
+| "One `ai_usage` row per model call within a run" | The provider adapter runs the whole tool loop as one call and reports summed tokens (`runAssistantTurn`, `assistantTurnOn`). | ✅ One `AGENT_RUN` row per run, tokens summed. It counts as one AI action in the daily limit. |
+| `ai_feature` gains `AGENT_RUN` | The enum is in `src/db/schema/enums.ts`, `src/lib/ai/types.ts` and `PROMPT_VERSIONS`. | ✅ Add it to all three (migration `0032`). Prompt `AGENT_V1`. `runAssistantTurn` takes an optional `feature` (default `ASSISTANT`). |
+| "Approvals: the table and cards from feature 08" | `approval_requests.requester_type` already allows `AGENT` (feature 08 made room). `decideApproval` only wakes an automation run. Cards show labels only; the table's `summary` is at most 200 characters and `items` is `{type, id?, label}`. | ✅ `decideApproval` also handles `AGENT`. The Approvals tab renders an agent plan with a richer card (editable rows). `step_ref` is the plan id. |
+| "`applyAgentPlan({ approvalId })` after `decideApproval`" | Two calls from the browser would lose the apply if the tab closed. | ✅ Approving an agent request also queues `agent.apply` (deduped by approval id). The card still calls `applyAgentPlan` straight away so the person sees the result; whichever runs second finds the work done (effects keys, audit claim). (mine) |
+| "Recovery: resumes after the last completed step" | The model loop is stateless: nothing can resume it mid-way. | ✅ **Planning** restarts from the goal on a retry (it only reads and stages, so nothing is lost or doubled). **Applying** resumes through `agent_effects`. (mine) |
+| "Mixed risk: one approval per risk class" | A card with two decisions is hard to read. | ✅ One approval per plan, classed by its riskiest operation. The bulk rule (10 or more items) makes it destructive. (mine) |
+| `audit_log.source` "widens to include AGENT (and MCP)" | The check lists six values, `AUTOMATION` the last. `proposal_id` is unique per person. | ✅ Widen to eight in migration `0032`. `proposal_id` is the approval id (agent) or `mcp-token:{id}:{event}` (tokens). |
+| Notifications: "the approval card appears in the notification centre" | `notifications.kind` is a checked list; the list code knows resource types NOTE, TASK, PROJECT, AUTOMATION. | ✅ Two new kinds, `AGENT_APPROVAL` and `AGENT_FAILED`, resource type `AGENT_RUN`. |
+| "`MCP is off by default` switch; `MCP_ENABLED` env" | Nothing exists. | ✅ `user_preferences.mcp_enabled` (default false) and `MCP_ENABLED` (default false). |
+| "MCP: the setting *make reversible changes without asking* applies to MCP plans" vs §1 "nothing is written without an approval in the app" | The two sentences disagree for an external tool. | ✅ **Stricter reading:** an MCP plan never applies on its own. Only in-app runs honour the setting. Vetoable. (mine, ADR 0025) |
+| "§7A: the MCP SDK or a hand-written layer; check the SDK runs in a Route Handler" | `@modelcontextprotocol/sdk` is not installed. The protocol needed here is three JSON-RPC methods, stateless. | ✅ **Hand-written** (`src/modules/agents/mcp/`): no new dependency, nothing to keep in step with the SDK's transport rules. The integration test speaks the protocol with a small client of its own. (ADR 0025) |
+| "D3: OAuth, prefer what Better Auth provides" | Better Auth 1.7.7 is installed with no MCP or OAuth-provider plugin among its bundled plugins. | ✅ D3 stays **deferred** (the spec allows it). |
+| "Run from the command menu" (slice C) | Feature 11 (unified command centre) is not built; the command menu exists. | ✅ One entry, "Do this for me…", opens the page's run mode. |
+| "Claude Code and the Gemini CLI connected for real once" and "a real-model run is recorded" | No account, key or client is available here. | ⚠️ Not done. The setup lines are written from the tools' public documentation as far as it is known and **marked unverified**. Both items stay open in the as-built section. |
+| ADR 0022 and 0025 | Both numbers are free (0021 is the last of this series). | ✅ Written before building. |
+| "Packages: none" | True with the hand-written layer. | ✅ |
+
+**Blast radius:** 7 existing files change (`audit_log` check, `notifications` checks and list code, `ai_feature` enum, `runAssistantTurn`, `decideApproval`, Settings → AI, the Approvals tab). No consumer of the V2 assistant changes.
+
+**Reuse (do not rebuild):** `createAssistantTools`, `SourceRegistry`, `loadScope`, `proposalBodySchema` and `buildProposal` (`src/lib/ai/assistant/`, `src/db/queries/assistant.ts`), `runAssistantTurn` and the mock provider's assistant script, `openGate`/`checkLimits`/`recordUsage`, `approval_requests` and `inputHash` (feature 08), `enqueue`/`registerHandler`, `withEventContext`, `createTask`, `createNote`, `updateTask`, `setTaskStatus`, `assignToProject`, `linkTaskNote`, `archiveTask`, `archiveNote`, `createThread`, `requireAccess`, `listJournalEntries`, `eventsBetween`.
+
+---
+
 ## 1. Scope
 
 - **Agent runs:** the person states a goal ("Prepare my Friday client meeting") and the app works through it in several steps, using **only registered tools**, and ends with a **proposal** the person approves, edits or rejects.
@@ -250,23 +287,23 @@ An **Allow other AI tools to use Dayboard** switch (off by default, with the pla
 
 ## 9. Definition of done
 
-- [ ] ADR 0022 written before building: the tool registry and declarations, staged operations and the hash-checked approval, the worker-run loop, the limits
-- [ ] A person can start a run, watch and inspect its timeline, approve, edit or reject its proposal, and cancel it
-- [ ] Every tool declares scope, risk, approval policy and audit event, and a test enforces it
-- [ ] High-risk and bulk actions cannot bypass approval; approval is bound to the exact input; the model cannot approve
-- [ ] Agents never read or write outside the person's access; injection fixtures are harmless
-- [ ] Runs survive worker restarts without duplicate effects
-- [ ] Applying writes an audit row (counts only) and the usual events with the agent as source
-- [ ] No private text in logs or step summaries; the goal and answer live only in the person's run record
-- [ ] ADR 0025 written before slice D: the MCP SDK or a hand-written layer, the token model, the stdio launcher, and whether OAuth (D3) uses Better Auth's support
-- [ ] An external AI tool can connect with a personal token, read within its scopes and stage changes; nothing it stages is written until the person approves in the app; the MCP channel cannot approve
-- [ ] MCP is off by default; tokens are stored hashed, shown once, scoped, expiring and revocable; journal and memory need their own scope
-- [ ] MCP calls appear in the run list with their origin and in the audit trail, without text; no token or content in logs
-- [ ] Claude Code and the Gemini CLI have each been connected for real once, and the working setup lines are recorded
-- [ ] CI makes no paid model calls
-- [ ] Axe passes; 360 px; reduced motion
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/ai-agent-runtime_v3.md` written and indexed; an "As built" section here lists every deviation; **a real-model run is recorded** (the V2 assistant was never run against a real model, and this should not repeat)
+- [x] ADR 0022 written before building: the tool registry and declarations, staged operations and the hash-checked approval, the worker-run loop, the limits
+- [x] A person can start a run, watch and inspect its timeline, approve, edit or reject its proposal, and cancel it
+- [x] Every tool declares scope, risk, approval policy and audit event, and a test enforces it
+- [x] High-risk and bulk actions cannot bypass approval; approval is bound to the exact input; the model cannot approve
+- [x] Agents never read or write outside the person's access; injection fixtures are harmless
+- [x] Runs survive worker restarts without duplicate effects
+- [x] Applying writes an audit row (counts only) and the usual events with the agent as source
+- [x] No private text in logs or step summaries; the goal and answer live only in the person's run record
+- [x] ADR 0025 written before slice D: the MCP SDK or a hand-written layer, the token model, the stdio launcher, and whether OAuth (D3) uses Better Auth's support
+- [x] An external AI tool can connect with a personal token, read within its scopes and stage changes; nothing it stages is written until the person approves in the app; the MCP channel cannot approve
+- [x] MCP is off by default; tokens are stored hashed, shown once, scoped, expiring and revocable; journal and memory need their own scope
+- [x] MCP calls appear in the run list with their origin and in the audit trail, without text; no token or content in logs
+- [ ] Claude Code and the Gemini CLI have each been connected for real once, and the working setup lines are recorded **Open: not possible in this environment.**
+- [x] CI makes no paid model calls
+- [x] Axe passes; 360 px; reduced motion
+- [x] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
+- [ ] `agent_docs/ai-agent-runtime_v3.md` written and indexed (done); an "As built" section here lists every deviation; **a real-model run is recorded** (the V2 assistant was never run against a real model, and this should not repeat) **Open: the real-model run.**
 
 ---
 
@@ -279,3 +316,20 @@ An **Allow other AI tools to use Dayboard** switch (off by default, with the pla
 - Dayboard acting as an MCP **client**; MCP resources and prompts (tools only); a delete, sharing or settings tool over MCP; tokens limited to selected projects; a public connector directory or marketplace listing; the Gemini consumer app's connectors (unverified; only the CLI and other MCP clients are in scope).
 - Voice control; image or file understanding.
 - Agents acting for several people at once.
+
+---
+
+## 11. As built (2026-12-17)
+
+Deviations and open items. The reality-check table in §0 holds the decisions made before building.
+
+- **Open: no real-model run, no real Claude Code or Gemini CLI connection.** Both need credentials and tools this environment lacks. Everything was exercised with the mock provider and a scripted JSON-RPC client. The Connections tab marks its setup lines as unverified. The two DoD items that ask for them stay open (the "real-model run recorded" part of the agent_docs item is also open).
+- **D3 (OAuth) deferred**: Better Auth 1.7.7 has no MCP or OAuth-provider plugin; tokens only (ADR 0025).
+- **MCP is a hand-written JSON-RPC layer**, no SDK, plus a plain-Node stdio bridge (`pnpm mcp`) instead of a bundled build.
+- **MCP plans never auto-apply**, stricter than §7A.
+- **Reads are owner-only**; only comments use shared-aware `requireAccess`.
+- **`getMemories` absent** (feature 10 not built).
+- **A retry plans again** from the goal; apply resumes through effect keys.
+- **One `APPLY` step per apply attempt**; **one `AGENT_RUN` usage row per run**.
+- **MCP burst runs** carry a fixed goal line because `agent_runs.goal` is required; the client's words are never stored.
+- Production: migrations `0032` and `0033` are not applied.

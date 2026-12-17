@@ -101,6 +101,7 @@ export default defineConfig({
         NEXT_PUBLIC_E2E: "1",
         // Sharing (V3 feature 04) is staged behind a flag; tests exercise it.
         SHARING_ENABLED: "true",
+        MCP_ENABLED: "true",
         // Real-time collaboration (V3 feature 05): the service below, on its own port.
         COLLAB_URL: `ws://localhost:${COLLAB_PORT}`,
         COLLAB_TOKEN_SECRET: COLLAB_TOKEN_SECRET,
@@ -123,6 +124,7 @@ export default defineConfig({
         BETTER_AUTH_URL: baseURL,
         NEXT_PUBLIC_APP_URL: baseURL,
         SHARING_ENABLED: "true",
+        MCP_ENABLED: "true",
         COLLAB_URL: `ws://localhost:${COLLAB_PORT}`,
         COLLAB_TOKEN_SECRET: COLLAB_TOKEN_SECRET,
         COLLAB_INTERNAL_SECRET: COLLAB_INTERNAL_SECRET,

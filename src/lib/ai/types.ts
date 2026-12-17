@@ -27,6 +27,8 @@ export const AI_FEATURES = [
   // V3 feature 01: a diagram drawn from a description (one AI action), and a change to one the AI drew.
   "GENERATE_DIAGRAM",
   "REFINE_DIAGRAM",
+  // V3 feature 09: one "Do this for me" run (one AI action; the tool loop is one provider call).
+  "AGENT_RUN",
 ] as const;
 export type AIFeature = (typeof AI_FEATURES)[number];
 

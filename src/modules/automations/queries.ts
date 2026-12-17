@@ -292,6 +292,7 @@ export type ApprovalItem = {
   createdAt: string;
   expiresAt: string;
   requesterType: string;
+  requesterId: string;
   automationId: string | null;
 };
 
@@ -321,6 +322,7 @@ export async function listApprovals(
     createdAt: a.createdAt.toISOString(),
     expiresAt: a.expiresAt.toISOString(),
     requesterType: a.requesterType,
+    requesterId: a.requesterId,
     automationId,
   }));
 }

@@ -22,6 +22,12 @@ export function describeNotification(n: NotificationDTO): string {
     if (n.kind === "AUTOMATION_DISABLED") return `${name} was turned off`;
     return `${name} has something for you`;
   }
+  if (n.resourceType === "AGENT_RUN") {
+    if (!n.available) return "A run: no longer available";
+    return n.kind === "AGENT_FAILED"
+      ? "A run didn’t finish"
+      : "The assistant has changes waiting for your approval";
+  }
   const kind =
     n.resourceType === "PROJECT" ? "project" : n.resourceType === "NOTE" ? "note" : "task";
   if (!n.available && n.kind !== "SHARE_INVITE") return `${who}: no longer available`;

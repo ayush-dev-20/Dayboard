@@ -1,0 +1,1 @@
+ALTER TABLE "agent_plans" ADD COLUMN "apply_lease_at" timestamp with time zone;

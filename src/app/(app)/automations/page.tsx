@@ -9,6 +9,7 @@ import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
 import { getDayPrefs } from "@/lib/preferences";
 import { requireUser } from "@/lib/session";
+import { planViewsFor } from "@/modules/agents/queries";
 import { cn } from "@/lib/utils";
 import {
   countPendingApprovals,
@@ -72,14 +73,28 @@ export default async function AutomationsPage({
         <ActivityTab userId={user.id} timeZone={prefs.timezone} nowMs={nowMs} />
       ) : null}
       {tab === "approvals" ? (
-        <ApprovalsList
-          items={await listApprovals(user.id, "PENDING")}
-          nowMs={nowMs}
-          timeZone={prefs.timezone}
-        />
+        <ApprovalsTab userId={user.id} nowMs={nowMs} timeZone={prefs.timezone} />
       ) : null}
     </PageContainer>
   );
+}
+
+async function ApprovalsTab({
+  userId,
+  nowMs,
+  timeZone,
+}: {
+  userId: string;
+  nowMs: number;
+  timeZone: string;
+}) {
+  const items = await listApprovals(userId, "PENDING");
+  // An agent's plan is shown as its own card, with the rows to review (V3 feature 09 §6).
+  const plans = await planViewsFor(
+    userId,
+    items.filter((i) => i.requesterType === "AGENT").map((i) => i.id),
+  );
+  return <ApprovalsList items={items} plans={plans} nowMs={nowMs} timeZone={timeZone} />;
 }
 
 async function AutomationsTab({ userId }: { userId: string }) {

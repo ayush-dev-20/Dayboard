@@ -15,6 +15,7 @@ import { enqueue } from "@/lib/jobs/enqueue";
 import { uuidv7 } from "@/lib/ids";
 import { getDayPrefs } from "@/lib/preferences";
 import { firstUnmet } from "./conditions";
+import { onAgentDecision } from "@/modules/agents/approvals";
 import { planAction } from "./actions";
 import { assertReferencesOwned, loadLabels, loadSubject } from "./data";
 import {
@@ -551,7 +552,12 @@ export async function decideApproval(
       .set({ status: input.decision, decidedAt: now })
       .where(and(eq(approvalRequests.id, approval.id), eq(approvalRequests.status, "PENDING")))
       .returning({ id: approvalRequests.id });
-    if (!decided || approval.requesterType !== "AUTOMATION") return;
+    if (!decided) return;
+    if (approval.requesterType === "AGENT") {
+      await onAgentDecision(tx, approval, input.decision);
+      return;
+    }
+    if (approval.requesterType !== "AUTOMATION") return;
 
     const runId = approval.requesterId;
     if (input.decision === "REJECTED") {

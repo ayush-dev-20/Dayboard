@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
+  agentRuns,
   automations,
   commentThreads,
   comments,
@@ -25,7 +26,7 @@ import { peopleWithAccess } from "@/modules/permissions/editors";
 
 type Executor = Pick<typeof db, "select" | "insert" | "update" | "delete" | "execute">;
 type Target = "NOTE" | "TASK";
-type Resource = Target | "PROJECT" | "AUTOMATION";
+type Resource = Target | "PROJECT" | "AUTOMATION" | "AGENT_RUN";
 
 export type NotificationKind =
   | "COMMENT_MENTION"
@@ -36,7 +37,9 @@ export type NotificationKind =
   | "SHARE_REMOVED"
   | "AUTOMATION_NOTIFY"
   | "AUTOMATION_APPROVAL"
-  | "AUTOMATION_DISABLED";
+  | "AUTOMATION_DISABLED"
+  | "AGENT_APPROVAL"
+  | "AGENT_FAILED";
 
 const STRENGTH: Record<string, number> = {
   COMMENT_MENTION: 3,
@@ -262,6 +265,20 @@ export async function listNotifications(
         title: live ? a.name : null,
         available: Boolean(live),
         href: live ? `/automations${tab}` : null,
+      });
+      continue;
+    }
+    // An agent run's notices (V3 feature 09): the run's goal is the person's own text and is never shown here.
+    if (type === "AGENT_RUN") {
+      const [r] = await db
+        .select({ id: agentRuns.id })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.id, row.resourceId), eq(agentRuns.userId, userId)));
+      out.push({
+        ...base,
+        title: null,
+        available: Boolean(r),
+        href: r ? `/assistant?mode=run&run=${r.id}` : null,
       });
       continue;
     }

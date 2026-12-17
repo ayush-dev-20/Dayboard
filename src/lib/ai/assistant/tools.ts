@@ -289,7 +289,7 @@ function stripOtherKinds(raw: unknown): unknown {
   return { kind: input.kind, [list]: input[list] };
 }
 
-function withinScope(scope: Scope, body: z.infer<typeof proposalBodySchema>): boolean {
+export function withinScope(scope: Scope, body: z.infer<typeof proposalBodySchema>): boolean {
   if (body.kind === "createTasks") {
     return body.items.every(
       (i) =>

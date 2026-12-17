@@ -133,7 +133,7 @@ function HitRow({ hit, onSelect }: { hit: SearchHit; onSelect: (hit: SearchHit) 
 export function CommandMenu({ mode, onModeChange, onClose }: Props) {
   const router = useRouter();
   const onNote = /^\/(notes\/(?!new$)|journal\/(?!today$))[^/]+$/.test(usePathname());
-  const { aiEnabled } = useWorkspace();
+  const { aiEnabled, agentEnabled } = useWorkspace();
   const voiceAvailable = useVoiceAvailable();
   const ask = useAIStream("/api/ai/ask");
   const [query, setQuery] = useState("");
@@ -432,6 +432,20 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                           aria-hidden
                         />{" "}
                         Write a note with AI
+                      </Command.Item>
+                    ) : null}
+                    {aiEnabled && agentEnabled ? (
+                      <Command.Item
+                        value="do-this-for-me"
+                        onSelect={() => go("/assistant?mode=run")}
+                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
+                      >
+                        <Plus
+                          className="size-4 text-muted-foreground"
+                          strokeWidth={1.5}
+                          aria-hidden
+                        />{" "}
+                        Do this for me…
                       </Command.Item>
                     ) : null}
                     {mode === "search" ? (

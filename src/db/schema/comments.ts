@@ -20,6 +20,8 @@ export const NOTIFICATION_KINDS = [
   "AUTOMATION_NOTIFY",
   "AUTOMATION_APPROVAL",
   "AUTOMATION_DISABLED",
+  "AGENT_APPROVAL",
+  "AGENT_FAILED",
 ] as const;
 
 const list = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));

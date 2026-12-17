@@ -7,6 +7,7 @@ import {
 } from "../provider";
 import type { AIFeature, ModelTier } from "../types";
 import { embeddingLabel } from "../embedding";
+import { mockAgentTurn } from "./mock-agent";
 import { mockAssistantTurn } from "./mock-assistant";
 import { mockWeeklyReview } from "./mock-review";
 import { mockDiagram, mockRefine } from "./mock-diagram";
@@ -459,7 +460,11 @@ export function createMockProvider(): AIProvider {
     id: "mock",
     supportsEmbeddings: true,
     supportsTranscription: true,
-    runAssistantTurn: mockAssistantTurn,
+    // The agent (V3 feature 09) sends its goal in `fixture.goal`; the chat assistant sends `fixture.question`.
+    runAssistantTurn: (options) =>
+      typeof (options.fixture as { goal?: unknown } | undefined)?.goal === "string"
+        ? mockAgentTurn(options)
+        : mockAssistantTurn(options),
     modelName: (tier: ModelTier) => (tier === "fast" ? "mock-fast" : "mock"),
     embeddingModelName: () => "mock-embedding",
 

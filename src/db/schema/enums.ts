@@ -63,6 +63,8 @@ export const aiFeatureEnum = pgEnum("ai_feature", [
   // V3 feature 01: a diagram drawn from a description, and a change to one the AI drew.
   "GENERATE_DIAGRAM",
   "REFINE_DIAGRAM",
+  // V3 feature 09: one "Do this for me" run.
+  "AGENT_RUN",
 ]);
 
 export const aiUsageStatusEnum = pgEnum("ai_usage_status", [

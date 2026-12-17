@@ -84,7 +84,7 @@ export const auditLog = pgTable(
     check("audit_log_summary_length", sql`char_length(${t.summary}) between 1 and 200`),
     check(
       "audit_log_source",
-      sql`${t.source} in ('ASSISTANT', 'WEEKLY_REVIEW', 'VOICE', 'CANVAS', 'SHARING', 'AUTOMATION')`,
+      sql`${t.source} in ('ASSISTANT', 'WEEKLY_REVIEW', 'VOICE', 'CANVAS', 'SHARING', 'AUTOMATION', 'AGENT', 'MCP')`,
     ),
   ],
 );

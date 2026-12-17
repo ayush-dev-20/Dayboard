@@ -8,6 +8,7 @@ import { uuidv7 } from "@/lib/ids";
 import { logger } from "@/lib/logger";
 import { disableAutomation } from "./limits";
 import { RUN_MAX_ATTEMPTS } from "./match";
+import { expireAgentPlans } from "@/modules/agents/approvals";
 import { definitionSchema, scheduleConfig } from "./definitions";
 import { isMissed, nextWindow } from "./schedule";
 
@@ -106,9 +107,16 @@ export async function expireApprovals(now: Date): Promise<number> {
     .set({ status: "EXPIRED", decidedAt: now })
     .where(and(eq(approvalRequests.status, "PENDING"), lte(approvalRequests.expiresAt, now)))
     .returning({
+      approvalId: approvalRequests.id,
       requesterType: approvalRequests.requesterType,
       requesterId: approvalRequests.requesterId,
     });
+  const agentApprovals = expired.filter((e) => e.requesterType === "AGENT");
+  if (agentApprovals.length > 0) {
+    await expireAgentPlans(
+      agentApprovals.map((e) => ({ id: e.approvalId, requesterId: e.requesterId })),
+    );
+  }
   const runIds = expired.filter((e) => e.requesterType === "AUTOMATION").map((e) => e.requesterId);
   if (runIds.length > 0) {
     await db

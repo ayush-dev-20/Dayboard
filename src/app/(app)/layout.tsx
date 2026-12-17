@@ -53,6 +53,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         counts,
         aiEnabled: env.aiAvailable && preferences.aiEnabled,
         assistantLauncher: preferences.assistantLauncher,
+        agentEnabled:
+          env.aiAvailable && env.agentEnabled && preferences.aiEnabled && preferences.agentEnabled,
         filesEnabled: env.storageAvailable,
         voiceEnabled: voiceEnabledFor(preferences),
         noteTree,
