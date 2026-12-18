@@ -2,6 +2,40 @@
 
 > **Build position: eleventh V3 feature.** The V3 plan has no phase of its own for it; it comes after the agent runtime (09) because it is where AI commands and automation actions are reached. Parts of it can be built earlier as each feature lands (see "Order of work"). Behaviour is in V3 product spec §13. Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-17)
+
+Checked against the code and every hand-off in `agent_docs/` before building. Resolutions are the builder's, marked vetoable; nothing was needed from the owner that the code could not answer.
+
+| Spec says | Codebase reality | Resolution |
+|---|---|---|
+| "The old `QUICK_ACTIONS` array and the per-page special cases are removed" | `command-menu.tsx` (724 lines) holds the list: five hard-coded quick actions plus eight more inline items (Write a note with AI, Do this for me…, Journal: today's entry, New note from template… / Templates, Capture to Inbox, Record a voice capture, and four note commands behind an `onNote` regex). One consumer file. | ✅ Everything moves onto the registry, **including the items the first-set table forgot** (Write a note with AI, Capture to Inbox, Record a voice capture, Copy note, Copy as Markdown, Download as Markdown, Export as PDF). Nothing shipped is dropped. |
+| "Run the assistant on a goal… (feature 09)" | Feature 09 already added **Do this for me…**, which opens `/assistant?mode=run`; that page accepts `?goal=` and prefills the goal form. | ✅ One command, "Do this for me…", with a free-text step that opens `/assistant?mode=run&goal=…`. No new endpoint, and the goal is not run until the person confirms on the page. |
+| "`role: Role \| null` from feature 04" and `when` by role | The menu is mounted once in the shell; it cannot know a page's role. Roles live in each page's props (`access` on the note editor). | ✅ **Pages offer their own context commands**: a page mounts `usePageCommands(...)` with the commands it can honour right now, so a viewer's note never offers Share. `when` keeps AI/feature flags; `role` is dropped from `CommandContext`. The server still decides (§6). ADR 0031. |
+| "`features: { journal, templates, canvases, … }`" | Journal, templates and canvases have no flag; they are always on. Automations has no flag. `SHARING_ENABLED` and `MCP_ENABLED` exist server-side only; the workspace context has neither, nor the approval count. | ✅ `features` shrinks to `{ sharing, mcp }`. The workspace context gains `sharingEnabled`, `mcpEnabled` and `pendingApprovals` (one `countPendingApprovals` call already used by `/automations`). |
+| "Settings → Devices" | No Devices page exists (it belongs to feature 12). Settings has ten tabs (Account, Appearance, Productivity, AI, Memory, Tags, Notifications, Calendar, Connections, App). | ✅ One Navigate command per existing tab; Connections only when `mcpEnabled`. Devices is added by feature 12. |
+| "`pick` … Run automation…, Turn automation on/off…" | `src/actions/automations.ts` has `runAutomationNow` and `setAutomationEnabled` but **no list action** (the page calls `listAutomations(userId)` directly). Only manual automations can be run now. | ✅ New small action `listAutomationPicks` (limit 20, own automations only). Run lists manual ones; On lists disabled; Off lists enabled. |
+| "A test checks displayed shortcuts match real ones" | `shortcuts.ts` has no key map; the keys are literals inside `AppShortcuts`. | ✅ A `SINGLE_KEYS` table in `shortcuts.ts`, read by `AppShortcuts` and by the command registry. The test compares them. |
+| "cmdk's matching on title and keywords for commands" | The menu runs cmdk with `shouldFilter={false}` (hits are filtered by the server). | ✅ Keep it off and match commands with a small pure scorer in `src/lib/commands/match.ts` (testable, no cmdk coupling). |
+| "Esc or Backspace on an empty field goes back one step" | Radix Dialog closes on Esc. | ✅ While a second step is open, Esc is intercepted (`onEscapeKeyDown`) and goes back; Esc at the first step closes as before. |
+| Mobile: "full-height sheet … Back control … opened from More" | On a phone the dialog is already full screen (`max-md:inset-0`, 44 px rows) and the top-bar search button opens it. More has no entry for it. | ✅ Add a Back button in steps, collapse to the first five commands until the field has text, and add a "Search and commands" row at the top of More. |
+| "Task: Share project, Link a note, Link a canvas, Comments", "Canvas: Link a task, Export, Draw with AI", "Note: Share, Comments, Link a task, Archive, Copy link" | Each of these exists as a control inside its page (share dialog, comments panel, linked-tasks popover, canvas export menu, draw dialog) with state private to that component. "Copy link" exists only inside the share dialog. | ✅ Each page exposes handlers through `usePageCommands`; the command only calls them (and the existing action behind them). "Copy link" copies the page URL. |
+
+### What already exists that we reuse (do NOT rebuild)
+
+- `src/components/command/` (`command-menu.tsx`, `command-provider.tsx`, `command-context.tsx`, `capture-box.tsx`, `capture.ts`); `cmdk`; the Radix dialog shell and its phone layout.
+- Recents machinery: `lib/search/recent.ts` (searches), `lib/search/recent-items.ts` (items; the pattern for storage that fails quietly).
+- `TemplatePickerHost` and `openTemplatePicker()` (event-opened, mounted once); `listTemplatePicks`, `createNoteFromTemplate`.
+- `handlePickerKeys` and the picker list in `components/workspace/picker-list`.
+- `COPY_NOTE_EVENT` / `EXPORT_NOTE_EVENT` in `lib/shortcuts.ts` and their listeners in the note editor; `requestVoice()`.
+- `DrawWithAiDialog`, `ShareDialog`, `NoteCommentsPanel`, `CommentsSection`, `LinkedTasks`, `LinkedCanvases`, `RelatedNotes`, `CanvasTasksButton`, `exportCanvas`.
+- Actions: `runAutomationNow`, `setAutomationEnabled`, `archiveNote`; `countPendingApprovals`; `/assistant?mode=run&goal=`.
+- `NAV_ITEMS`, `SETTINGS_TABS` (the navigate commands are derived from them, not retyped).
+- `useWorkspace()` for `aiEnabled`, `agentEnabled`, `voiceEnabled`.
+
+**Dormant seams to keep:** `onModeChange("capture")`, the `C` key in `AppShortcuts`, `requestVoice`, and the `?ids=` / `?focus=add` query contracts the quick actions rely on.
+
+**Blast radius** (counted 2026-12-17): `QUICK_ACTIONS` is used in 1 file; `useCommandMenu` in 5 files (its `open(mode)` contract is unchanged).
+
 ## 1. Scope
 
 The command menu already exists (V1 feature 04 and V1 AI): `⌘K` opens one cmdk dialog with **Search**, **Ask** and **Create** modes, and **Quick capture** one key away, on desktop and phone. This feature makes it the single door to everything the app can do, by putting the actions behind a **typed command registry** instead of a hard-coded list, and adding the V3 abilities:
@@ -150,15 +184,15 @@ Existing command menu tests (search, ask, create, capture) pass unchanged.
 
 ## 8. Definition of done
 
-- [ ] The registry replaces the hard-coded actions and special cases; existing modes and tests are unchanged
-- [ ] Navigate, Create, AI, Automate and Context commands exist for every shipped feature and disappear when a feature is off
-- [ ] Argument steps work by keyboard and touch, and Back goes one step
-- [ ] The same registry and flow work on desktop and at 360 px
-- [ ] Every command goes through an existing, access-checked action; availability is never treated as authorization
-- [ ] Recents work per device and fail quietly without storage
-- [ ] No shortcut conflicts; axe passes; reduced motion respected
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/unified-command-center_v3.md` written and indexed; an "As built" section here lists every deviation
+- [x] The registry replaces the hard-coded actions and special cases; existing modes and tests are unchanged
+- [x] Navigate, Create, AI, Automate and Context commands exist for every shipped feature and disappear when a feature is off
+- [x] Argument steps work by keyboard and touch, and Back goes one step
+- [x] The same registry and flow work on desktop and at 360 px
+- [x] Every command goes through an existing, access-checked action; availability is never treated as authorization
+- [x] Recents work per device and fail quietly without storage
+- [x] No shortcut conflicts; axe passes; reduced motion respected
+- [x] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
+- [x] `agent_docs/unified-command-center_v3.md` written and indexed; an "As built" section here lists every deviation
 
 ---
 
@@ -169,3 +203,19 @@ Existing command menu tests (search, ask, create, capture) pass unchanged.
 - A server-side command history or usage analytics.
 - A command to delete anything permanently, to change permissions in bulk, or to edit settings.
 - Plugins or third-party commands. External AI tools reach the app through feature 09's MCP server (§7A), not through the command menu.
+
+---
+
+## 11. As built (2026-12-17)
+
+Slices A, B and C are built. Deviations from the text above (all in ADR 0031 or §0):
+
+- **Context commands are offered by the page** (`usePageCommands`), not computed from a `role` in the menu. `CommandContext` has `page` (the offered ids) instead of `role`, and `features` is `{ sharing, mcp, calendar }` plus `pendingApprovals`.
+- **Run type `input`** (free-text step) and `page` (context handler) replace the spec's `ai` run type. "Run the assistant on a goal…" is the existing "Do this for me…", which only pre-fills `/assistant?mode=run&goal=`.
+- **The template picker stays its own dialog** (shared with the Notes and Templates pages, with its own tests); the menu closes and opens it. Automation pickers and the two free-text steps are inside the menu.
+- **Own matcher** (`match.ts`) instead of cmdk's filter. A short query that closely matches a title lists commands before hits; otherwise "Capture … to Inbox" stays the first row, as the older tests require.
+- **Items the first-set table omitted but the menu already had** are kept: Write a note with AI, Capture to Inbox, Record a voice capture, Copy note, Copy as Markdown, Download as Markdown, Export as PDF. "Journal" the page is titled "Journal entries" so that typing "journal" finds "Journal: today's entry" first.
+- **Canvas Export** is two commands (PNG, SVG) instead of one "Export".
+- **Not built:** task → "Share project…" (the task page has no share control), Settings → Devices (feature 12). The shortcut table is `SINGLE_KEY_SHORTCUTS`; the two note events were removed.
+- **Phone:** the same component. The empty state is cut to five quick actions with "More commands", Back is a visible button, and More has a "Search and commands" row. No new keyboard-height handling was added beyond the existing full-height sheet.
+- **Checks:** unit (registry, matcher, recents, routes, shortcuts), integration (`listAutomationPicks`), and `e2e/commands.spec.ts` (15 tests incl. axe light/dark and 360 px). Real-device keyboard behaviour was not tried.

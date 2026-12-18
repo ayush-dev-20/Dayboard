@@ -5,6 +5,7 @@ import { runAction, type ActionResult } from "@/lib/actions";
 import { requireUser } from "@/lib/session";
 import {
   automationIdSchema,
+  automationPicksSchema,
   createAutomationSchema,
   decideApprovalSchema,
   listApprovalsSchema,
@@ -167,5 +168,15 @@ export async function listTestSubjects(
     const user = await requireUser();
     const { type } = z.strictObject({ type: subjectSchema.shape.type }).parse(input);
     return queries.recentSubjects(user.id, type);
+  });
+}
+
+/** The command menu's pickers: Run automation…, Turn automation on…, Turn automation off… (V3 feature 11 §3). */
+export async function listAutomationPicks(
+  input: unknown,
+): Promise<ActionResult<queries.AutomationPick[]>> {
+  return runAction("automations.picks", async () => {
+    const user = await requireUser();
+    return queries.listAutomationPicks(user.id, automationPicksSchema.parse(input).for);
   });
 }

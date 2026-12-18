@@ -36,6 +36,7 @@ Filename: `NNNN-short-title.md` (for example `0001-use-better-auth.md`). Numbers
 | [0028](0028-expandable-dialog-for-peeking-at-a-note.md)        | An expandable dialog for peeking at a note from Today                                   | Accepted |
 | [0029](0029-dictation-with-the-browsers-speech-recognition.md) | Dictation uses the browser's speech recognition                                         | Accepted |
 | [0030](0030-memory-controls.md)                                | Memory controls: explicit memories in their own tables, used only where listed          | Accepted |
+| [0031](0031-command-registry-and-page-commands.md)             | Command center: one typed registry, and pages offer their own context commands          | Accepted |
 
 ## Template
 

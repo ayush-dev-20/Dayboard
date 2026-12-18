@@ -80,7 +80,7 @@ import { TagPicker } from "@/components/workspace/tag-picker";
 import { useIsClient } from "@/hooks/use-browser";
 import type { SaveStatus } from "@/hooks/use-autosave";
 import { isEmptyDoc } from "@/lib/editor/projection";
-import { COPY_NOTE_EVENT, EXPORT_NOTE_EVENT } from "@/lib/shortcuts";
+import { usePageCommands } from "@/components/command/page-commands";
 import { downloadTextFile, markdownFile, printPathFor } from "@/lib/notes/export";
 import type { TiptapDoc } from "@/lib/editor/types";
 import { clearDraft, readDraft, writeDraft } from "@/lib/notes/draft";
@@ -801,30 +801,27 @@ export function NoteEditor({
     else if (!window.open(url, "_blank"))
       toast.error("Allow pop-ups for this site to export as PDF.");
   }
-  const exportNoteRef = useRef(exportNote);
-  useEffect(() => {
-    exportNoteRef.current = exportNote;
+  // Context commands (V3 feature 11): what the command menu may offer on this note. Left out when the person can't do it
+  // here (a viewer's read-only note offers copy and export, not Archive); the server checks each one again.
+  usePageCommands({
+    "copy-note": () => void copyNote("note"),
+    "copy-note-markdown": () => void copyNote("markdown"),
+    "download-note-markdown": () => void exportNote("markdown"),
+    "export-note-pdf": noteId ? () => void exportNote("pdf") : undefined,
+    "copy-link": noteId
+      ? () => {
+          void navigator.clipboard
+            .writeText(`${window.location.origin}${window.location.pathname}`)
+            .then(
+              () => toast("Address copied."),
+              () => toast.error("Couldn't copy the address."),
+            );
+        }
+      : undefined,
+    comments: commentsOn ? () => setCommentsOpen(true) : undefined,
+    archive: noteId && !readOnly ? () => void toggleArchive(!archived) : undefined,
+    summarize: aiEnabled && noteId ? () => void startAi("summary") : undefined,
   });
-  useEffect(() => {
-    const onExport = (event: Event) => {
-      const kind = (event as CustomEvent<{ kind?: "markdown" | "pdf" }>).detail?.kind ?? "markdown";
-      void exportNoteRef.current(kind);
-    };
-    window.addEventListener(EXPORT_NOTE_EVENT, onExport);
-    return () => window.removeEventListener(EXPORT_NOTE_EVENT, onExport);
-  }, []);
-  const copyNoteRef = useRef(copyNote);
-  useEffect(() => {
-    copyNoteRef.current = copyNote;
-  });
-  useEffect(() => {
-    const onCopy = (event: Event) => {
-      const kind = (event as CustomEvent<{ kind?: CopyKind }>).detail?.kind ?? "note";
-      void copyNoteRef.current(kind);
-    };
-    window.addEventListener(COPY_NOTE_EVENT, onCopy);
-    return () => window.removeEventListener(COPY_NOTE_EVENT, onCopy);
-  }, []);
 
   const titleField = (
     <div className="mb-4 flex items-start gap-1">
@@ -923,7 +920,7 @@ export function NoteEditor({
         {dialog || journal ? null : <NotesTreeSheet />}
 
         {held ? <LivePresence live={live} /> : <SaveState status={saveStatus(sync.state)} />}
-        <LinkedTasks noteId={noteId} tasks={tasks} onChange={setTasks} />
+        <LinkedTasks noteId={noteId} tasks={tasks} onChange={setTasks} canLink={!readOnly} />
 
         {commentsOn ? (
           <Button

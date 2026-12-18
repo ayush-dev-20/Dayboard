@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageCommands } from "@/components/command/page-commands";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Search, Shapes, X } from "lucide-react";
@@ -46,6 +47,9 @@ export function LinkedCanvases({ taskId, canvases, onChange }: Props) {
       void search("");
     }
   }
+
+  // "Link a canvas…" from the command menu opens the same search (V3 feature 11).
+  usePageCommands({ "link-canvas": () => onOpenChange(true) });
 
   async function link(canvas: LinkedCanvasDTO) {
     setOpen(false);

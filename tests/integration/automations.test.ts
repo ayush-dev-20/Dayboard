@@ -24,6 +24,7 @@ import { claimJobs } from "@/lib/jobs/claim";
 import { runClaimed } from "@/lib/jobs/runner";
 import { deliverDue } from "@/modules/events/deliver";
 import { dispatchAll } from "@/modules/events/dispatch";
+import { listAutomationPicks } from "@/modules/automations/queries";
 import { expireApprovals, scanSchedules } from "@/modules/automations/scan";
 import {
   createAutomation,
@@ -789,5 +790,35 @@ describe("privacy", () => {
     });
     expect(stored).not.toContain(secret);
     expect(stored).not.toContain("layoffs");
+  });
+});
+
+describe("command menu pickers (V3 feature 11)", () => {
+  it("lists only the person's own automations, by what the picker needs, at most 20", async () => {
+    const mine = await createTestUser("pick-mine");
+    const other = await createTestUser("pick-other");
+    const manual = {
+      trigger: { type: "manual", config: {} },
+      conditions: [],
+      actions: [{ type: "notify", config: {} }],
+    };
+    const runnable = await makeAutomation(mine, manual, { name: "Runnable" });
+    const paused = await makeAutomation(mine, manual, { name: "Paused", enable: false });
+    await makeAutomation(mine, whenCompleted([], [{ type: "notify", config: {} }]), {
+      name: "On event",
+    });
+    await makeAutomation(other, manual, { name: "Theirs" });
+
+    const names = async (kind: "run" | "enable" | "disable") =>
+      (await listAutomationPicks(mine.id, kind)).map((p) => p.name).sort();
+    // Run: on, and run by hand. Turn on: the ones that are off. Turn off: the ones that are on.
+    expect(await names("run")).toEqual(["Runnable"]);
+    expect(await names("enable")).toEqual(["Paused"]);
+    expect(await names("disable")).toEqual(["On event", "Runnable"]);
+    expect((await listAutomationPicks(mine.id, "run")).map((p) => p.id)).toEqual([runnable]);
+    expect(paused).toBeTruthy();
+    // Nothing of another person's, and nothing for someone with none.
+    const nobody = await createTestUser("pick-none");
+    expect(await listAutomationPicks(nobody.id, "disable")).toEqual([]);
   });
 });

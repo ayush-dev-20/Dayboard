@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageCommands } from "@/components/command/page-commands";
 import { useEffect, useRef, useState } from "react";
 import { Ellipsis, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
@@ -78,6 +79,18 @@ export function CommentsSection({
   const own = useThreads(targetType, targetId, !controller);
   const { data, error, announcement, replaceThread } = controller ?? own;
   const [showResolved, setShowResolved] = useState(false);
+  // "Comments" from the command menu (V3 feature 11): bring this section into view and start in its box. A note's side
+  // panel passes a controller and registers its own handler, so only a standalone section (a task's) does it here.
+  const sectionId = `comments-${targetType}-${targetId}`;
+  usePageCommands({
+    comments: controller
+      ? undefined
+      : () => {
+          const section = document.getElementById(sectionId);
+          section?.scrollIntoView({ block: "center" });
+          section?.querySelector<HTMLElement>("textarea, [contenteditable='true']")?.focus();
+        },
+  });
   const focused = useRef<string | null>(null);
 
   // A comment named by a link: show its thread (opening Resolved if it is there), scroll to it and outline it briefly.
@@ -115,7 +128,7 @@ export function CommentsSection({
   const resolved = data.threads.filter((t) => t.status === "RESOLVED");
 
   return (
-    <section aria-label={heading} className={cn("mt-8", className)}>
+    <section id={sectionId} aria-label={heading} className={cn("mt-8", className)}>
       <h3 className="mb-3 flex items-center gap-2 type-label-caps text-muted-foreground">
         <MessageSquare className="size-3.5" strokeWidth={1.5} aria-hidden /> {heading}
         {data.threads.length > 0 ? <span className="type-data-sm">{open.length}</span> : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageCommands } from "@/components/command/page-commands";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -624,6 +625,21 @@ export function CanvasPage({
       toast.error("Couldn't export that. Try again.");
     }
   }
+
+  // Context commands (V3 feature 11): what the command menu may offer on this canvas.
+  usePageCommands({
+    "draw-with-ai": aiEnabled ? () => setAiOpen(true) : undefined,
+    "export-canvas": () => void doExport("png"),
+    "export-canvas-svg": () => void doExport("svg"),
+    "copy-link": () => {
+      void navigator.clipboard
+        .writeText(`${window.location.origin}${window.location.pathname}`)
+        .then(
+          () => toast("Address copied."),
+          () => toast.error("Couldn't copy the address."),
+        );
+    },
+  });
 
   function openOutline() {
     const api = apiRef.current;

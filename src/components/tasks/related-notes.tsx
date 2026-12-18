@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageCommands } from "@/components/command/page-commands";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
@@ -44,6 +45,9 @@ export function RelatedNotes({ taskId, notes, onChange }: Props) {
       void search("");
     }
   }
+
+  // "Link a note…" from the command menu opens the same search (V3 feature 11).
+  usePageCommands({ "link-note": () => onOpenChange(true) });
 
   async function link(note: NoteRefDTO) {
     setOpen(false);

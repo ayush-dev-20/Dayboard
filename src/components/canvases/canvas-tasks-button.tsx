@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageCommands } from "@/components/command/page-commands";
 import { useEffect, useState } from "react";
 import { CircleCheck, ListChecks, Search, X } from "lucide-react";
 import { toast } from "sonner";
@@ -171,6 +172,9 @@ export function CanvasTasksButton({
   onChange: (tasks: CanvasTaskDTO[]) => void;
 }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const [open, setOpen] = useState(false);
+  // "Link a task…" from the command menu opens the same panel (V3 feature 11).
+  usePageCommands({ "link-task": () => setOpen(true) });
   const label = (
     <>
       <ListChecks className="size-4" strokeWidth={1.5} aria-hidden />
@@ -184,7 +188,7 @@ export function CanvasTasksButton({
 
   if (desktop) {
     return (
-      <Popover>
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger className={trigger}>{label}</PopoverTrigger>
         <PopoverContent align="end" className="w-96">
           <p className="mb-2 type-headline-sm">Linked tasks</p>
@@ -194,7 +198,7 @@ export function CanvasTasksButton({
     );
   }
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger className={trigger}>{label}</SheetTrigger>
       <SheetContent
         side="bottom"

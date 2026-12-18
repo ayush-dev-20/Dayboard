@@ -207,4 +207,4 @@ Works at 360 px; the list is a real list with labelled controls; switches have t
 - **Mock-only:** `[mock:echo-memory]` makes the mock assistant answer with the memory block it received, so a test can read what the real route sent. Suggestions and answers were never run against a real model.
 - **Suggest memories** needs memory on and suggestions allowed; the menu item shows only then.
 - Memories are not touched by the 100-per-person limit for duplicates (they merge).
-- Production: migration `0034` is **not** applied.
+- Production: migration `0034` was applied on 2026-12-17.

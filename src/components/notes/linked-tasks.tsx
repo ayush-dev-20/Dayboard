@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageCommands } from "@/components/command/page-commands";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, Link as LinkIcon, Search, X } from "lucide-react";
@@ -20,6 +21,8 @@ const shortDay = new Intl.DateTimeFormat("en-US", {
 const dayLabel = (date: string) => shortDay.format(new Date(`${date}T00:00:00Z`));
 
 type Props = {
+  /** False on a read-only note: the command menu then does not offer "Link a task…". */
+  canLink?: boolean;
   /** Null until the note exists (it is created on the first keystroke). */
   noteId: string | null;
   tasks: LinkedTaskDTO[];
@@ -27,8 +30,10 @@ type Props = {
 };
 
 /** "Linked tasks": the tasks connected to this note (open first), and a search to link another. */
-export function LinkedTasks({ noteId, tasks, onChange }: Props) {
+export function LinkedTasks({ noteId, tasks, onChange, canLink = true }: Props) {
   const [open, setOpen] = useState(false);
+  // "Link a task…" from the command menu opens the same search (V3 feature 11).
+  usePageCommands({ "link-task": noteId && canLink ? () => setOpen(true) : undefined });
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Candidate[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

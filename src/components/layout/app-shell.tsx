@@ -3,6 +3,7 @@ import { RecordVisit } from "@/components/pwa/record-visit";
 import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { CommandProvider } from "@/components/command/command-provider";
 import { TemplatePickerHost } from "@/components/templates/template-picker";
+import { DrawWithAiHost } from "@/components/canvases/draw-with-ai-host";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { VoiceProvider } from "@/components/voice/voice-provider";
 import { AccountBlock } from "./account-block";
@@ -57,6 +58,7 @@ export function AppShell({ name, email, sidebarCollapsed, children }: Props) {
 
           <AppShortcuts />
           <TemplatePickerHost />
+          <DrawWithAiHost />
           <AssistantBoot />
           <RecordVisit />
           <MobileNav />

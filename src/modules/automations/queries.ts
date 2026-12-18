@@ -157,6 +157,26 @@ export async function listAutomations(userId: string): Promise<AutomationListIte
   });
 }
 
+export type AutomationPick = { id: string; name: string; sentence: string };
+
+/** Up to 20 of the person's automations for a command-menu picker: the ones that can be run, turned on, or turned off. */
+export async function listAutomationPicks(
+  userId: string,
+  kind: "run" | "enable" | "disable",
+): Promise<AutomationPick[]> {
+  const items = await listAutomations(userId);
+  return items
+    .filter((a) =>
+      kind === "run"
+        ? a.enabled && a.triggerType === "manual"
+        : kind === "enable"
+          ? !a.enabled
+          : a.enabled,
+    )
+    .slice(0, 20)
+    .map((a) => ({ id: a.id, name: a.name, sentence: a.sentence }));
+}
+
 export async function getAutomation(userId: string, id: string): Promise<AutomationDetail> {
   const [a] = await db
     .select()

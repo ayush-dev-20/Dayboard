@@ -18,6 +18,7 @@ import { SIDEBAR_COOKIE } from "@/components/layout/sidebar-state";
 import { requireUser } from "@/lib/session";
 import { listSharedByMe, listSharedWithMe } from "@/modules/sharing/service";
 import { getMemoryPrefs } from "@/modules/memory/service";
+import { countPendingApprovals } from "@/modules/automations/queries";
 import { voiceEnabledFor } from "@/lib/voice/availability";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -30,21 +31,32 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   const sidebarCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "1";
-  const [projects, tags, counts, noteTree, canvases, journalEntries, shared, sharedByMe, memory] =
-    await Promise.all([
-      listProjectRefs(user.id),
-      listTags(user.id),
-      getNavCounts(user.id, {
-        timezone: preferences.timezone,
-        startOfDay: preferences.startOfDay.slice(0, 5),
-      }),
-      getNoteTree(user.id),
-      latestCanvases(user.id, 5),
-      listSidebarEntries(user.id),
-      listSharedWithMe(user.id),
-      listSharedByMe(user.id),
-      getMemoryPrefs(user.id),
-    ]);
+  const [
+    projects,
+    tags,
+    counts,
+    noteTree,
+    canvases,
+    journalEntries,
+    shared,
+    sharedByMe,
+    memory,
+    pendingApprovals,
+  ] = await Promise.all([
+    listProjectRefs(user.id),
+    listTags(user.id),
+    getNavCounts(user.id, {
+      timezone: preferences.timezone,
+      startOfDay: preferences.startOfDay.slice(0, 5),
+    }),
+    getNoteTree(user.id),
+    latestCanvases(user.id, 5),
+    listSidebarEntries(user.id),
+    listSharedWithMe(user.id),
+    listSharedByMe(user.id),
+    getMemoryPrefs(user.id),
+    countPendingApprovals(user.id),
+  ]);
 
   return (
     <WorkspaceProvider
@@ -70,6 +82,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         journalEntries,
         sharedCount: shared.items.length + shared.invitations.length + sharedByMe.length,
         pendingInvitations: shared.invitations.length,
+        commandFeatures: {
+          sharing: env.sharingEnabled,
+          mcp: env.mcpEnabled,
+          calendar: env.calendarAvailable,
+        },
+        pendingApprovals,
       }}
     >
       <PushHeartbeat />

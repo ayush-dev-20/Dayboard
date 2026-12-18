@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import { pathLabel } from "@/lib/notes/tree";
@@ -10,14 +10,10 @@ import {
   BookOpen,
   CheckSquare,
   CircleCheck,
-  Copy,
-  Download,
   FileText,
   Folder,
   History,
-  LayoutTemplate,
   MessageCircleQuestion,
-  Mic,
   StickyNote,
   Plus,
   Search,
@@ -26,15 +22,31 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { openTemplatePicker } from "@/components/templates/template-picker";
+import { openDrawWithAi } from "@/components/canvases/draw-with-ai-host";
+import { runAutomationNow, setAutomationEnabled } from "@/actions/automations";
 import { AskPanel } from "@/components/ai/ask-panel";
 import { createThread, titleFrom } from "@/components/assistant/threads";
 import { useAIStream } from "@/components/ai/use-ai";
 import { Kbd } from "@/components/ui/kbd";
 import { useVoiceAvailable } from "@/components/voice/use-voice-available";
 import { requestVoice } from "@/components/voice/voice-context";
+import { availableCommands, commandById, inGroups } from "@/lib/commands/registry";
+import { commandsFirst, matchCommands, parseCommandQuery } from "@/lib/commands/match";
+import { readRecentCommands, rememberCommand } from "@/lib/commands/recents";
+import { routeKind } from "@/lib/commands/route";
+import {
+  GROUP_LABELS,
+  type ActionId,
+  type Command as CommandDef,
+  type CommandContext as CommandCtx,
+} from "@/lib/commands/types";
+import type { AutomationPick } from "@/modules/automations/queries";
+import { createAndOpen } from "./command-actions";
+import { runPageCommand, usePageCommandIds } from "./page-commands";
+import { AutomationPickStep, InputStep } from "./command-steps";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { ProjectToken } from "@/components/workspace/tokens";
-import { COPY_NOTE_EVENT, EXPORT_NOTE_EVENT } from "@/lib/shortcuts";
+import { SINGLE_KEY_SHORTCUTS } from "@/lib/shortcuts";
 import { forgetSearches, readRecentSearches, rememberSearch } from "@/lib/search/recent";
 import { openParam, pruneRecentItems, readRecentItems } from "@/lib/search/recent-items";
 import { looksLikeQuestion, parseQuery } from "@/lib/search/query";
@@ -49,7 +61,7 @@ import { saveToInbox } from "./capture";
 import { CaptureBox } from "./capture-box";
 import type { CommandMode } from "./command-context";
 
-const GROUP_LABELS: Record<SearchType, string> = {
+const SEARCH_GROUP_LABELS: Record<SearchType, string> = {
   task: "Tasks",
   todo: "Todos",
   note: "Notes",
@@ -67,13 +79,51 @@ const ICONS = {
   tag: TagIcon,
 } as const;
 
-const QUICK_ACTIONS = [
-  { id: "new-task", label: "New task", href: "/tasks?focus=add" },
-  { id: "new-todo", label: "New todo", href: "/tasks?view=todos&focus=add" },
-  { id: "new-note", label: "New note", href: "/notes/new" },
-  { id: "new-journal", label: "New journal entry", href: "/journal/today" },
-  { id: "new-project", label: "New project", href: "/projects?new=1" },
-] as const;
+const ROW =
+  "flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9";
+const GROUP_CLASS =
+  "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1";
+
+// The order the pinned "Quick actions" appear in: making things first, then AI, then places to go.
+const QUICK_ORDER = ["context", "create", "ai", "navigate", "automate"] as const;
+// On a phone the empty state shows this many until "More commands" is pressed (V3 feature 11 §4).
+const PHONE_LIMIT = 5;
+
+function Heading({ children }: { children: React.ReactNode }) {
+  return <span className="type-label-caps text-muted-foreground">{children}</span>;
+}
+
+/** One command, as a row. Plain text with an icon; a shortcut or hint on the right. */
+function CommandRow({
+  command,
+  ctx,
+  onRun,
+}: {
+  command: CommandDef;
+  ctx: CommandCtx;
+  onRun: (command: CommandDef) => void;
+}) {
+  const Icon = command.icon;
+  const hint = command.hint?.(ctx) ?? null;
+  return (
+    <Command.Item
+      value={`command:${command.id}`}
+      keywords={command.keywords ? [...command.keywords] : undefined}
+      onSelect={() => onRun(command)}
+      className={ROW}
+    >
+      <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{command.title}</span>
+      {hint ? <span className="type-body-sm text-muted-foreground">{hint}</span> : null}
+      {command.shortcut ? (
+        // Display only: the row's name stays the command's title.
+        <Kbd aria-hidden className="max-md:hidden">
+          {SINGLE_KEY_SHORTCUTS[command.shortcut].label}
+        </Kbd>
+      ) : null}
+    </Command.Item>
+  );
+}
 
 type Props = { mode: CommandMode; onModeChange: (mode: CommandMode) => void; onClose: () => void };
 
@@ -132,9 +182,33 @@ function HitRow({ hit, onSelect }: { hit: SearchHit; onSelect: (hit: SearchHit) 
  */
 export function CommandMenu({ mode, onModeChange, onClose }: Props) {
   const router = useRouter();
-  const onNote = /^\/(notes\/(?!new$)|journal\/(?!today$))[^/]+$/.test(usePathname());
-  const { aiEnabled, agentEnabled } = useWorkspace();
+  const pathname = usePathname();
+  const { aiEnabled, agentEnabled, commandFeatures, pendingApprovals } = useWorkspace();
   const voiceAvailable = useVoiceAvailable();
+  const pageIds = usePageCommandIds();
+  // What may be offered right now (availability only: the server still decides, §6).
+  const ctx = useMemo<CommandCtx>(
+    () => ({
+      aiEnabled,
+      agentEnabled,
+      voiceEnabled: voiceAvailable,
+      sharing: commandFeatures.sharing,
+      mcp: commandFeatures.mcp,
+      calendar: commandFeatures.calendar,
+      pendingApprovals,
+      route: routeKind(pathname),
+      page: pageIds,
+    }),
+    [aiEnabled, agentEnabled, voiceAvailable, commandFeatures, pendingApprovals, pathname, pageIds],
+  );
+  const available = useMemo(() => availableCommands(ctx), [ctx]);
+  const known = (id: string) => commandById(id) !== undefined;
+  // The last five commands run on this device. The menu mounts only while open, so this starts fresh each time.
+  const [recentIds, setRecentIds] = useState<string[]>(() => readRecentCommands(known));
+  // The second step of a command (a picker or a line of text), or none.
+  const [step, setStep] = useState<CommandDef | null>(null);
+  const [compact] = useState(() => window.matchMedia("(max-width: 767px)").matches);
+  const [showAll, setShowAll] = useState(false);
   const ask = useAIStream("/api/ai/ask");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults | null>(null);
@@ -216,16 +290,6 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
     onClose();
   }
 
-  function copyNote(kind: "note" | "markdown") {
-    close();
-    window.dispatchEvent(new CustomEvent(COPY_NOTE_EVENT, { detail: { kind } }));
-  }
-
-  function exportNote(kind: "markdown" | "pdf") {
-    close();
-    window.dispatchEvent(new CustomEvent(EXPORT_NOTE_EVENT, { detail: { kind } }));
-  }
-
   // Continues the question and its answer as a conversation on the Assistant page (feature 11 §2).
   function openInAssistant() {
     if (ask.state.status !== "complete") return;
@@ -248,6 +312,105 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
     router.push(href);
   }
 
+  // Leaving for a page: not a search, so it is not added to Recent searches.
+  function leave(href: string) {
+    close();
+    router.push(href);
+  }
+
+  function runAction(id: ActionId) {
+    switch (id) {
+      case "capture":
+        onModeChange("capture");
+        break;
+      case "voice":
+        close();
+        requestVoice();
+        break;
+      case "ask":
+        onModeChange("ask");
+        break;
+      case "new-canvas":
+      case "new-template":
+      case "new-automation":
+        close();
+        void createAndOpen(id).then((out) => {
+          if (out.ok) router.push(out.href);
+          else toast.error(out.message);
+        });
+        break;
+    }
+  }
+
+  // Running a command closes the menu, then acts. A failure is a toast with the plain message, never a half-open menu (§3).
+  function run(command: CommandDef) {
+    setRecentIds(rememberCommand(command.id, known));
+    const how = command.run;
+    switch (how.type) {
+      case "href":
+        leave(how.href);
+        break;
+      case "action":
+        runAction(how.id);
+        break;
+      case "page": {
+        close();
+        // Radix hands focus back to the page as the menu unmounts; wait a beat so a dialog the page opens keeps it.
+        window.setTimeout(() => {
+          if (!runPageCommand(how.id)) toast("That isn't available on this page.");
+        }, 60);
+        break;
+      }
+      case "pick":
+        if (how.picker === "template") {
+          // The template picker is its own dialog, shared with the Notes and Templates pages: close this one first.
+          close();
+          openTemplatePicker();
+        } else {
+          setStep(command);
+        }
+        break;
+      case "input":
+        setStep(command);
+        break;
+    }
+  }
+
+  function submitInput(command: CommandDef, text: string) {
+    close();
+    if (command.run.type !== "input") return;
+    if (command.run.input === "agent-goal") {
+      // The goal is only put in the form on the Assistant page: nothing runs until the person starts it there.
+      router.push(`/assistant?mode=run&goal=${encodeURIComponent(text.slice(0, 1000))}`);
+    } else {
+      window.setTimeout(() => openDrawWithAi(text), 60);
+    }
+  }
+
+  function chooseAutomation(command: CommandDef, pick: AutomationPick) {
+    close();
+    if (command.run.type !== "pick") return;
+    const picker = command.run.picker;
+    void (async () => {
+      if (picker === "automation-run") {
+        const result = await runAutomationNow({ id: pick.id });
+        if (result.ok) {
+          toast(`Started “${pick.name}”.`, {
+            action: {
+              label: "See activity",
+              onClick: () => router.push("/automations?tab=activity"),
+            },
+          });
+        } else toast.error(result.error.message);
+        return;
+      }
+      const enabled = picker === "automation-enable";
+      const result = await setAutomationEnabled({ id: pick.id, enabled });
+      if (result.ok) toast(`“${pick.name}” is ${enabled ? "on" : "off"}.`);
+      else toast.error(result.error.message);
+    })();
+  }
+
   async function captureTyped() {
     const text = query.trim();
     if (!text) return;
@@ -267,6 +430,36 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
 
   const rows = results ? SEARCH_TYPES.filter((t) => results[t].length > 0) : [];
   const typed = query.trim().length > 0;
+  const { commandsOnly, text } = parseCommandQuery(query);
+  const searching = mode === "search" && !commandsOnly;
+
+  // What the empty state and each mode list (§3). Context commands always lead; recents come next.
+  const context = available.filter((c) => c.group === "context");
+  const recentCommands = recentIds
+    .map((id) => available.find((c) => c.id === id))
+    .filter((c): c is CommandDef => c !== undefined && c.group !== "context");
+  const quick = available
+    .filter((c) => c.quick && c.group !== "context" && !recentCommands.includes(c))
+    .sort((a, b) => QUICK_ORDER.indexOf(a.group) - QUICK_ORDER.indexOf(b.group));
+  const quickShown = compact && !showAll ? quick.slice(0, PHONE_LIMIT) : quick;
+  // Create mode: the making commands, and typing narrows them.
+  const creatable = available.filter((c) => c.group === "create" || (c.group === "ai" && c.quick));
+  const createList = typed && !commandsOnly ? matchCommands(creatable, text) : creatable;
+  // Search mode with text: matching commands, and whether they come before the hits.
+  const matched = typed && (searching || commandsOnly) ? matchCommands(available, text) : [];
+  const topCommands = commandsOnly ? matched : matched.slice(0, 6);
+  const commandsLead = searching && commandsFirst(available, text);
+
+  const stepTitle = step ? (step.stepTitle ?? step.title) : null;
+
+  const commandsGroup =
+    searching && typed && topCommands.length > 0 ? (
+      <Command.Group heading={<Heading>Commands</Heading>} className={GROUP_CLASS}>
+        {topCommands.map((c) => (
+          <CommandRow key={c.id} command={c} ctx={ctx} onRun={run} />
+        ))}
+      </Command.Group>
+    ) : null;
 
   return (
     <DialogPrimitive.Root open onOpenChange={(next) => !next && close()}>
@@ -278,6 +471,13 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
             // The input inside takes focus itself.
             if (mode === "capture") e.preventDefault();
           }}
+          onEscapeKeyDown={(e) => {
+            // Esc goes back one step; at the first step it closes, as before (§3).
+            if (step) {
+              e.preventDefault();
+              setStep(null);
+            }
+          }}
           className={cn(
             "fixed z-70 flex flex-col overflow-hidden bg-overlay text-foreground outline-none float-surface",
             // Fade and scale 0.98 → 1 in 160ms.
@@ -287,11 +487,25 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
           )}
         >
           <DialogPrimitive.Title className="sr-only">
-            {mode === "capture" ? "Quick capture" : "Search, ask or create"}
+            {mode === "capture" ? "Quick capture" : (stepTitle ?? "Search, ask or create")}
           </DialogPrimitive.Title>
 
           {mode === "capture" ? (
             <CaptureBox initialText={query} onDone={close} onClose={close} />
+          ) : step && step.run.type === "pick" ? (
+            <AutomationPickStep
+              command={step}
+              picker={step.run.picker}
+              onBack={() => setStep(null)}
+              onChoose={(pick) => chooseAutomation(step, pick)}
+            />
+          ) : step ? (
+            <InputStep
+              command={step}
+              initial=""
+              onBack={() => setStep(null)}
+              onSubmit={(value) => submitInput(step, value)}
+            />
           ) : (
             <Command
               shouldFilter={false}
@@ -322,9 +536,10 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                 <Command.Input
                   autoFocus
                   value={query}
-                  onValueChange={(text) => {
-                    setQuery(text);
-                    if (!asking) search(text);
+                  onValueChange={(value) => {
+                    setQuery(value);
+                    // A leading > means commands only: nothing is searched.
+                    if (!asking) search(parseCommandQuery(value).commandsOnly ? "" : value);
                   }}
                   placeholder={
                     mode === "create"
@@ -378,11 +593,13 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                 hidden={asking}
                 className="max-h-[min(380px,calc(100dvh-14rem))] min-h-0 overflow-y-auto p-2 max-md:max-h-none max-md:flex-1"
               >
-                {typed ? (
+                {typed && !commandsOnly && commandsLead ? commandsGroup : null}
+
+                {typed && !commandsOnly ? (
                   <Command.Item
                     value="capture"
                     onSelect={() => void captureTyped()}
-                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
+                    className={ROW}
                   >
                     <Plus
                       className="size-4 shrink-0 text-muted-foreground"
@@ -396,195 +613,95 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                   </Command.Item>
                 ) : null}
 
-                {mode === "create" || !typed ? (
+                {/* The page's own commands lead whenever the field is empty (§3). */}
+                {!typed && context.length > 0 && mode !== "ask" ? (
                   <Command.Group
-                    heading={
-                      <span className="type-label-caps text-muted-foreground">
-                        {mode === "create" ? "Create" : "Quick actions"}
-                      </span>
-                    }
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1"
+                    heading={<Heading>{GROUP_LABELS.context}</Heading>}
+                    className={GROUP_CLASS}
                   >
-                    {QUICK_ACTIONS.map((action) => (
-                      <Command.Item
-                        key={action.id}
-                        value={action.id}
-                        onSelect={() => go(action.href)}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                      >
-                        <Plus
-                          className="size-4 text-muted-foreground"
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />{" "}
-                        {action.label}
-                      </Command.Item>
+                    {context.map((c) => (
+                      <CommandRow key={c.id} command={c} ctx={ctx} onRun={run} />
                     ))}
-                    {aiEnabled ? (
-                      <Command.Item
-                        value="write-note-with-ai"
-                        onSelect={() => go("/notes/new?ai=1")}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
+                  </Command.Group>
+                ) : null}
+
+                {!typed && mode !== "ask" && recentCommands.length > 0 ? (
+                  <Command.Group
+                    heading={<Heading>Recent commands</Heading>}
+                    className={GROUP_CLASS}
+                  >
+                    {recentCommands.map((c) => (
+                      <CommandRow key={c.id} command={c} ctx={ctx} onRun={run} />
+                    ))}
+                  </Command.Group>
+                ) : null}
+
+                {mode === "create" ? (
+                  <Command.Group heading={<Heading>Create</Heading>} className={GROUP_CLASS}>
+                    {createList.map((c) => (
+                      <CommandRow key={c.id} command={c} ctx={ctx} onRun={run} />
+                    ))}
+                  </Command.Group>
+                ) : null}
+
+                {mode === "search" && !typed && quickShown.length > 0 ? (
+                  <Command.Group heading={<Heading>Quick actions</Heading>} className={GROUP_CLASS}>
+                    {quickShown.map((c) => (
+                      <CommandRow key={c.id} command={c} ctx={ctx} onRun={run} />
+                    ))}
+                    {compact && !showAll && quick.length > PHONE_LIMIT ? (
+                      <Button
+                        variant="secondary"
+                        // Keep the focus in the field, so typing still works after it is pressed.
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={() => setShowAll(true)}
+                        className="mx-2 mt-1"
                       >
-                        <Plus
-                          className="size-4 text-muted-foreground"
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />{" "}
-                        Write a note with AI
-                      </Command.Item>
-                    ) : null}
-                    {aiEnabled && agentEnabled ? (
-                      <Command.Item
-                        value="do-this-for-me"
-                        onSelect={() => go("/assistant?mode=run")}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                      >
-                        <Plus
-                          className="size-4 text-muted-foreground"
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />{" "}
-                        Do this for me…
-                      </Command.Item>
-                    ) : null}
-                    {mode === "search" ? (
-                      <Command.Item
-                        value="journal-today"
-                        onSelect={() => go("/journal/today")}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                      >
-                        <BookOpen
-                          className="size-4 text-muted-foreground"
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />{" "}
-                        Journal: today&apos;s entry
-                      </Command.Item>
-                    ) : null}
-                    {mode === "create" ? (
-                      <Command.Item
-                        value="new-note-from-template"
-                        onSelect={() => {
-                          // The picker is a dialog: close this menu first, never nest them.
-                          close();
-                          openTemplatePicker();
-                        }}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                      >
-                        <Plus
-                          className="size-4 text-muted-foreground"
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />{" "}
-                        New note from template…
-                      </Command.Item>
-                    ) : (
-                      <Command.Item
-                        value="templates-page"
-                        onSelect={() => go("/templates")}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                      >
-                        <LayoutTemplate
-                          className="size-4 text-muted-foreground"
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />{" "}
-                        Templates
-                      </Command.Item>
-                    )}
-                    <Command.Item
-                      value="capture-mode"
-                      onSelect={() => onModeChange("capture")}
-                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                    >
-                      <Plus
-                        className="size-4 text-muted-foreground"
-                        strokeWidth={1.5}
-                        aria-hidden
-                      />{" "}
-                      Capture to Inbox
-                      <Kbd className="ml-auto max-md:hidden">C</Kbd>
-                    </Command.Item>
-                    {voiceAvailable ? (
-                      <Command.Item
-                        value="voice-capture"
-                        onSelect={() => {
-                          close();
-                          requestVoice();
-                        }}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                      >
-                        <Mic
-                          className="size-4 text-muted-foreground"
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />{" "}
-                        Record a voice capture
-                        <Kbd className="ml-auto max-md:hidden">V</Kbd>
-                      </Command.Item>
-                    ) : null}
-                    {onNote ? (
-                      <>
-                        <Command.Item
-                          value="copy-note"
-                          onSelect={() => copyNote("note")}
-                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                        >
-                          <Copy
-                            className="size-4 text-muted-foreground"
-                            strokeWidth={1.5}
-                            aria-hidden
-                          />{" "}
-                          Copy note
-                        </Command.Item>
-                        <Command.Item
-                          value="copy-note-markdown"
-                          onSelect={() => copyNote("markdown")}
-                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                        >
-                          <Copy
-                            className="size-4 text-muted-foreground"
-                            strokeWidth={1.5}
-                            aria-hidden
-                          />{" "}
-                          Copy as Markdown
-                        </Command.Item>
-                        <Command.Item
-                          value="download-note-markdown"
-                          onSelect={() => exportNote("markdown")}
-                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                        >
-                          <Download
-                            className="size-4 text-muted-foreground"
-                            strokeWidth={1.5}
-                            aria-hidden
-                          />{" "}
-                          Download as Markdown
-                        </Command.Item>
-                        <Command.Item
-                          value="export-note-pdf"
-                          onSelect={() => exportNote("pdf")}
-                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
-                        >
-                          <FileText
-                            className="size-4 text-muted-foreground"
-                            strokeWidth={1.5}
-                            aria-hidden
-                          />{" "}
-                          Export as PDF
-                        </Command.Item>
-                      </>
+                        More commands
+                      </Button>
                     ) : null}
                   </Command.Group>
                 ) : null}
 
-                {!typed && mode === "search" && searches.length > 0 ? (
+                {/* "> " shows commands only, across every group (§3). */}
+                {commandsOnly && text === ""
+                  ? inGroups(available).map((g) => (
+                      <Command.Group
+                        key={g.group}
+                        heading={<Heading>{GROUP_LABELS[g.group]}</Heading>}
+                        className={GROUP_CLASS}
+                      >
+                        {g.commands.map((c) => (
+                          <CommandRow key={c.id} command={c} ctx={ctx} onRun={run} />
+                        ))}
+                      </Command.Group>
+                    ))
+                  : null}
+                {commandsOnly && text !== "" ? (
+                  <Command.Group heading={<Heading>Commands</Heading>} className={GROUP_CLASS}>
+                    {topCommands.map((c) => (
+                      <CommandRow key={c.id} command={c} ctx={ctx} onRun={run} />
+                    ))}
+                  </Command.Group>
+                ) : null}
+                {commandsOnly && text !== "" ? (
+                  <p
+                    className={cn(
+                      "px-2 py-2 type-body-sm text-muted-foreground",
+                      topCommands.length > 0 && "sr-only",
+                    )}
+                    role="status"
+                  >
+                    {topCommands.length === 0
+                      ? `No command matches “${text}”.`
+                      : `${topCommands.length} ${topCommands.length === 1 ? "command" : "commands"}`}
+                  </p>
+                ) : null}
+
+                {mode === "search" && !typed && searches.length > 0 ? (
                   <Command.Group
-                    heading={
-                      <span className="type-label-caps text-muted-foreground">Recent searches</span>
-                    }
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1"
+                    heading={<Heading>Recent searches</Heading>}
+                    className={GROUP_CLASS}
                   >
                     {searches.map((s) => (
                       <Command.Item
@@ -594,7 +711,7 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                           setQuery(s);
                           search(s);
                         }}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
+                        className={ROW}
                       >
                         <History
                           className="size-4 text-muted-foreground"
@@ -617,13 +734,8 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                   </Command.Group>
                 ) : null}
 
-                {!typed && mode === "search" && recent.length > 0 ? (
-                  <Command.Group
-                    heading={
-                      <span className="type-label-caps text-muted-foreground">Recent items</span>
-                    }
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1"
-                  >
+                {mode === "search" && !typed && recent.length > 0 ? (
+                  <Command.Group heading={<Heading>Recent items</Heading>} className={GROUP_CLASS}>
                     {recent.map((hit) => (
                       <HitRow
                         key={`${hit.type}:${hit.id}`}
@@ -634,16 +746,12 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                   </Command.Group>
                 ) : null}
 
-                {mode === "search" && typed
+                {searching && typed
                   ? rows.map((type) => (
                       <Command.Group
                         key={type}
-                        heading={
-                          <span className="type-label-caps text-muted-foreground">
-                            {GROUP_LABELS[type]}
-                          </span>
-                        }
-                        className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1"
+                        heading={<Heading>{SEARCH_GROUP_LABELS[type]}</Heading>}
+                        className={GROUP_CLASS}
                       >
                         {results![type].map((hit) => (
                           <HitRow
@@ -656,19 +764,18 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                     ))
                   : null}
 
+                {typed && !commandsOnly && !commandsLead ? commandsGroup : null}
+
                 {/* A visible way into Ask, without a new global key: a sentence-like query offers it last. */}
-                {mode === "search" && aiEnabled && looksLikeQuestion(query) ? (
-                  <Command.Group
-                    heading={<span className="type-label-caps text-muted-foreground">Ask</span>}
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1"
-                  >
+                {searching && aiEnabled && looksLikeQuestion(query) ? (
+                  <Command.Group heading={<Heading>Ask</Heading>} className={GROUP_CLASS}>
                     <Command.Item
                       value="ask-workspace"
                       onSelect={() => {
                         onModeChange("ask");
                         ask.run({ question: query.trim() });
                       }}
-                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 type-body-md data-[selected=true]:bg-primary-subtle md:min-h-9"
+                      className={ROW}
                     >
                       <MessageCircleQuestion
                         className="size-4 shrink-0 text-muted-foreground"
@@ -683,29 +790,35 @@ export function CommandMenu({ mode, onModeChange, onClose }: Props) {
                   </Command.Group>
                 ) : null}
 
-                {mode === "search" &&
+                {searching &&
                 typed &&
                 parsed.ok &&
                 results &&
                 results.total === 0 &&
+                topCommands.length === 0 &&
                 !failed ? (
                   <p className="px-2 py-2 type-body-sm text-muted-foreground" role="status">
                     Nothing matches “{parsed.q}”.
                   </p>
                 ) : null}
-                {mode === "search" && typed && !parsed.ok && parsed.reason === "too_short" ? (
+                {searching && typed && !parsed.ok && parsed.reason === "too_short" ? (
                   <p className="px-2 py-2 type-body-sm text-muted-foreground">
                     Keep typing to search.
                   </p>
                 ) : null}
-                {failed ? (
+                {mode === "create" && typed && createList.length === 0 ? (
+                  <p className="px-2 py-2 type-body-sm text-muted-foreground" role="status">
+                    No create command matches “{text}”.
+                  </p>
+                ) : null}
+                {failed && searching ? (
                   <p role="alert" className="px-2 py-2 type-body-sm text-destructive">
                     Search isn’t responding. You can still capture this to Inbox.
                   </p>
                 ) : null}
               </Command.List>
 
-              {mode === "search" && typed && results && results.total > 0 ? (
+              {searching && typed && results && results.total > 0 ? (
                 <div className="border-t border-border px-4 py-2">
                   <Button
                     variant="secondary"

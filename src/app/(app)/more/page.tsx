@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
+import { OpenCommandsRow } from "@/components/command/open-commands-row";
 import { PageContainer } from "@/components/layout/page-container";
 import { env } from "@/lib/env";
 import { getPreferences } from "@/lib/preferences";
@@ -45,6 +46,9 @@ export default async function MorePage() {
     <PageContainer>
       <PageHeader title="More" sticky={false} />
       <ul>
+        <li>
+          <OpenCommandsRow className={`${rowClasses} cursor-pointer text-left`} />
+        </li>
         {links.map(({ href, label, icon: Icon }) => (
           <li key={href}>
             <Link href={href} className={rowClasses}>

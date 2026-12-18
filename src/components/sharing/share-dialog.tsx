@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageCommands } from "@/components/command/page-commands";
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Users, X } from "lucide-react";
 import { toast } from "sonner";
@@ -46,6 +47,17 @@ type Props = {
  */
 export function ShareButton(props: Props) {
   const [open, setOpen] = useState(false);
+  // The command menu's "Share…" and "Copy link" on this page (V3 feature 11). Only the owner sees this button, so only the
+  // owner is offered them; the share actions check again on the server.
+  usePageCommands({
+    [props.type === "PROJECT" ? "share-project" : "share"]: () => setOpen(true),
+    "copy-link": () => {
+      void navigator.clipboard.writeText(`${window.location.origin}${props.path}`).then(
+        () => toast("Address copied."),
+        () => toast.error("Couldn't copy the address."),
+      );
+    },
+  });
   return (
     <>
       <Button variant="secondary" onClick={() => setOpen(true)}>

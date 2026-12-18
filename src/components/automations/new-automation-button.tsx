@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 
 // "New automation" makes a saved, switched-off automation with the smallest valid shape and opens it in the builder, so every
 // automation has an id from the first moment. The worked example is the one in the empty state (V3 feature 08 §7).
-const BLANK = {
+export const BLANK_AUTOMATION = {
   name: "New automation",
   definition: {
     trigger: { type: "task.completed", config: {} },
@@ -44,7 +44,7 @@ export function NewAutomationButton({
 
   async function create() {
     setPending(true);
-    const result = await createAutomation(example ? EXAMPLE : BLANK);
+    const result = await createAutomation(example ? EXAMPLE : BLANK_AUTOMATION);
     setPending(false);
     if (!result.ok) {
       toast.error(result.error.message);

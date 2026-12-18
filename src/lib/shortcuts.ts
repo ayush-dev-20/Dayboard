@@ -10,8 +10,28 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 
 export const FOCUS_ADD_EVENT = "dayboard:focus-add";
 
-/** Sent by the command menu; the open note's editor copies the note (`detail.kind`: "note" or "markdown"). */
-export const COPY_NOTE_EVENT = "dayboard:copy-note";
+/**
+ * The single-key shortcuts, in one place: `AppShortcuts` binds them and the command menu displays them, so a test can
+ * prove the two agree (V3 feature 11 §3). `label` is what a row shows; `key` is `KeyboardEvent.key` lower-cased.
+ */
+export const SINGLE_KEY_SHORTCUTS = {
+  "new-task": { key: "n", shift: false, label: "N" },
+  "new-todo": { key: "t", shift: false, label: "T" },
+  "new-note": { key: "n", shift: true, label: "⇧N" },
+  "capture-to-inbox": { key: "c", shift: false, label: "C" },
+  "record-voice-capture": { key: "v", shift: false, label: "V" },
+} as const;
 
-/** Sent by the command menu; the open note's editor exports the note (`detail.kind`: "markdown" or "pdf"). */
-export const EXPORT_NOTE_EVENT = "dayboard:export-note";
+export type SingleKeyShortcutId = keyof typeof SINGLE_KEY_SHORTCUTS;
+
+/** True when a key press is exactly this shortcut (Shift as given; Ctrl, Cmd and Alt never). */
+export function isShortcut(event: KeyboardEvent, id: SingleKeyShortcutId): boolean {
+  const s = SINGLE_KEY_SHORTCUTS[id];
+  return (
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    event.shiftKey === s.shift &&
+    event.key.toLowerCase() === s.key
+  );
+}

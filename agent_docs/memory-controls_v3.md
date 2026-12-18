@@ -1,7 +1,7 @@
 # Feature: Memory controls
 
 **Phase:** V3 (feature 10)
-**Status:** Done for slices A, B and C, tested against the mock provider only (no real-model run). Migration `0034` is applied to dev and test, **not production**.
+**Status:** Done for slices A, B and C, tested against the mock provider only (no real-model run). Migration `0034` is applied to dev, test and production (2026-12-17).
 **Date:** 2026-12-17
 
 ## What was built
@@ -36,7 +36,7 @@ People want an assistant that knows a few stable facts about them without a hidd
 
 ## Hand-off notes
 
-- **Production:** run `0034` only when asked. It adds an enum value and three tables.
+- **Production:** `0034` was applied to Neon on 2026-12-17 (three tables and the `MEMORY_SUGGEST` enum value). The feature code ships with the next deploy.
 - Memory text is private: never log it, never put it in `ai_usage`, step summaries or audit rows. Any new place a memory enters a prompt needs an ADR 0030 update.
 - The Forget Undo is a client delay; leaving the page flushes waiting forgets, a refresh within 10 s leaves the memory.
 - `WorkspaceContext` has `memoryEnabled` and `memorySuggestions`; the app layout reads `memory_preferences` once per page.

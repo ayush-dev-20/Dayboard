@@ -39,6 +39,10 @@ export type WorkspaceValue = {
   sharedCount: number;
   /** Invitations waiting for the person: the number beside Shared in the sidebar. */
   pendingInvitations: number;
+  /** V3 feature 11: what the command menu may offer. Availability only; the server still decides. */
+  commandFeatures: { sharing: boolean; mcp: boolean; calendar: boolean };
+  /** Automation steps waiting for the person's approval: the count beside "Review approvals" in the command menu. */
+  pendingApprovals: number;
 };
 
 const WorkspaceContext = createContext<WorkspaceValue>({
@@ -58,6 +62,8 @@ const WorkspaceContext = createContext<WorkspaceValue>({
   noteTree: { rows: [], rootTotal: 0 },
   sharedCount: 0,
   pendingInvitations: 0,
+  commandFeatures: { sharing: false, mcp: false, calendar: false },
+  pendingApprovals: 0,
 });
 
 export function WorkspaceProvider({

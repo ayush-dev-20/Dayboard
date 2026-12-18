@@ -25,6 +25,8 @@ export default async function PrintLayout({ children }: { children: React.ReactN
         noteTree: { rows: [], rootTotal: 0 },
         sharedCount: 0,
         pendingInvitations: 0,
+        commandFeatures: { sharing: false, mcp: false, calendar: false },
+        pendingApprovals: 0,
       }}
     >
       {children}

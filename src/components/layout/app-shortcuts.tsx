@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCommandMenu } from "@/components/command/command-context";
 import { requestVoice } from "@/components/voice/voice-context";
 import { useVoiceAvailable } from "@/components/voice/use-voice-available";
-import { FOCUS_ADD_EVENT, isTypingTarget } from "@/lib/shortcuts";
+import { FOCUS_ADD_EVENT, isShortcut, isTypingTarget } from "@/lib/shortcuts";
 import { useSidebar } from "./sidebar-state";
 
 /**
@@ -54,26 +54,20 @@ export function AppShortcuts() {
       )
         return;
 
-      const key = event.key.toLowerCase();
-      // Shift+N is the new note; plain N and T are for tasks and todos.
-      if (event.shiftKey) {
-        if (key === "n") {
-          event.preventDefault();
-          router.push("/notes/new");
-        }
-        return;
-      }
-      if (key === "n") {
+      if (isShortcut(event, "new-note")) {
+        event.preventDefault();
+        router.push("/notes/new");
+      } else if (isShortcut(event, "new-task")) {
         event.preventDefault();
         startNew("tasks");
-      } else if (key === "t") {
+      } else if (isShortcut(event, "new-todo")) {
         event.preventDefault();
         startNew("todos");
-      } else if (key === "c") {
+      } else if (isShortcut(event, "capture-to-inbox")) {
         // Quick capture to the Inbox, from anywhere.
         event.preventDefault();
         command.open("capture");
-      } else if (key === "v" && voiceAvailable) {
+      } else if (voiceAvailable && isShortcut(event, "record-voice-capture")) {
         // A voice capture, from anywhere (V2 feature 13 §3).
         event.preventDefault();
         requestVoice();

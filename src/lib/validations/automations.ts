@@ -58,3 +58,6 @@ export const listRunsSchema = z.strictObject({
 export const listApprovalsSchema = z.strictObject({
   status: z.enum(["PENDING", "APPROVED", "REJECTED", "EXPIRED"]).default("PENDING"),
 });
+
+/** The command menu's pickers (V3 feature 11): which automations to list. */
+export const automationPicksSchema = z.strictObject({ for: z.enum(["run", "enable", "disable"]) });

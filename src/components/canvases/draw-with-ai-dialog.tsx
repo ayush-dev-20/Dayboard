@@ -152,9 +152,12 @@ export function DrawWithAiDialog({
   open,
   onOpenChange,
   onAdd,
+  initialPrompt = "",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Words to start with (the command menu's "Draw a diagram with AI…"). Read once, when the dialog mounts. */
+  initialPrompt?: string;
   /**
    * Launched from inside a canvas: puts the diagram on it. `origin` is where it goes (a free area beside what is there).
    * Resolves when the diagram is on the canvas.
@@ -166,7 +169,7 @@ export function DrawWithAiDialog({
 }) {
   const router = useRouter();
   const { resolvedTheme } = useTheme();
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(initialPrompt);
   const [layout, setLayout] = useState<DiagramLayout>("architecture");
   const [detail, setDetail] = useState<DetailLevel>("standard");
   const [note, setNote] = useState<{ id: string; title: string } | null>(null);

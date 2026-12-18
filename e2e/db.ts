@@ -1138,3 +1138,19 @@ export async function memoryPrefsOf(userId: string) {
     select memory_enabled, suggestions_enabled from memory_preferences where user_id = ${userId}`;
   return row ?? { memory_enabled: false, suggestions_enabled: false };
 }
+
+/** A saved automation that you run yourself (V3 feature 11 tests): switched on or off, with one harmless step. */
+export async function insertManualAutomation(userId: string, name: string, enabled = true) {
+  const [row] = await sql<{ id: string }[]>`
+    insert into automations (id, user_id, name, enabled, trigger, conditions, actions)
+    values (gen_random_uuid(), ${userId}, ${name}, ${enabled},
+            ${sql.json({ type: "manual", config: {} })}, ${sql.json([])},
+            ${sql.json([{ type: "notify", config: {}, requireApproval: false }])})
+    returning id`;
+  return row!.id;
+}
+
+export async function automationEnabledOf(id: string) {
+  const [row] = await sql<{ enabled: boolean }[]>`select enabled from automations where id = ${id}`;
+  return row?.enabled ?? null;
+}
