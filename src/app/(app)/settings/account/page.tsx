@@ -2,19 +2,30 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { storageUsage } from "@/db/queries/attachments";
 import { StorageSection } from "@/components/settings/storage-section";
-import { listUserSessions } from "@/db/queries/sessions";
+import { AiSummarySection } from "@/components/account/ai-summary";
+import {
+  DevicesSection,
+  type DeviceRow,
+  type UnknownRow,
+} from "@/components/account/devices-section";
+import { ExportRow, type ExportState } from "@/components/account/export-row";
+import { SecurityActivity } from "@/components/account/security-activity";
 import { DeleteAccount } from "@/components/settings/delete-account";
 import { ProfileSection } from "@/components/settings/profile-section";
-import { SessionsSection, type SessionRow } from "@/components/settings/sessions-section";
 import { MentionEmailSetting } from "@/components/settings/mention-email-setting";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { SignInMethods } from "@/components/settings/sign-in-methods";
 import { auth } from "@/lib/auth";
 import { describeActivity, formatShortDate } from "@/lib/dates/relative";
+import { env } from "@/lib/env";
+import { formatBytes } from "@/lib/storage/policy";
 import { enabledOAuthProviders, firstParam, type SearchParams } from "@/lib/oauth-providers";
 import { getPreferences } from "@/lib/preferences";
 import { requireUser } from "@/lib/session";
-import { describeUserAgent } from "@/lib/user-agent";
+import { listDevices } from "@/modules/account/devices";
+import { latestExport } from "@/modules/account/export";
+import { listSecurityEvents } from "@/modules/account/security";
+import { getAiSummary } from "@/modules/account/summary";
 
 export const metadata: Metadata = { title: "Account" };
 
@@ -27,11 +38,14 @@ export default async function AccountSettingsPage({
   const requestHeaders = await headers();
   const reopenDelete = firstParam((await searchParams).delete) === "1";
 
-  const [accounts, rawSessions, usage, preferences] = await Promise.all([
+  const [accounts, usage, preferences, deviceList, events, latest, ai] = await Promise.all([
     auth.api.listUserAccounts({ headers: requestHeaders }),
-    listUserSessions(user.id),
     storageUsage(user.id),
     getPreferences(user.id),
+    listDevices(user.id, user.sessionId),
+    listSecurityEvents(user.id),
+    latestExport(user.id),
+    getAiSummary(user.id),
   ]);
 
   const now = new Date();
@@ -45,20 +59,42 @@ export default async function AccountSettingsPage({
     ...(providerDate("github") && { github: providerDate("github")! }),
   };
 
-  // Session tokens stay on the server: only id, device label and a preformatted time go out.
-  const sessions: SessionRow[] = rawSessions
-    .map((s) => {
-      const { device, browser } = describeUserAgent(s.userAgent);
-      return {
-        id: s.id,
-        device,
-        detail: `${browser} · ${describeActivity(new Date(s.updatedAt), now)}`,
-        current: s.id === user.sessionId,
-        updatedAt: new Date(s.updatedAt).getTime(),
-      };
-    })
-    .sort((a, b) => Number(b.current) - Number(a.current) || b.updatedAt - a.updatedAt)
-    .map(({ id, device, detail, current }) => ({ id, device, detail, current }));
+  // Session tokens and raw user-agents stay on the server: only labels and preformatted times go out.
+  const stamp = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: preferences.timezone,
+  });
+  const devices: DeviceRow[] = deviceList.devices.map((d) => ({
+    id: d.id,
+    name: d.name,
+    detail: `${d.platform} · ${d.current ? "Active now" : `Last seen ${describeActivity(d.lastSeenAt, now)}`}`,
+    current: d.current,
+    sessionCount: d.sessionCount,
+    notifications: d.notifications,
+  }));
+  const unknown: UnknownRow[] = deviceList.unknown.map((u) => ({
+    sessionId: u.sessionId,
+    label: u.label,
+    detail: describeActivity(u.updatedAt, now),
+    current: u.current,
+  }));
+  const activity = events.map((e) => ({
+    id: e.id,
+    kind: e.kind,
+    detail: [stamp.format(e.createdAt), e.deviceLabel, e.ipPrefix].filter(Boolean).join(" · "),
+  }));
+  const exportState: ExportState | null = latest
+    ? {
+        id: latest.id,
+        status: latest.status,
+        size: latest.sizeBytes === null ? null : formatBytes(latest.sizeBytes),
+        until: latest.expiresAt ? stamp.format(new Date(latest.expiresAt)) : null,
+        recent: now.getTime() - new Date(latest.requestedAt).getTime() < 24 * 60 * 60 * 1000,
+      }
+    : null;
 
   const hasPassword = accounts.some((a) => a.providerId === "credential");
   const linkedProviders = (["google", "github"] as const).filter((p) => p in linked);
@@ -88,17 +124,26 @@ export default async function AccountSettingsPage({
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title="Sessions">
-        <SessionsSection sessions={sessions} />
+      <SettingsSection title="Devices">
+        <DevicesSection devices={devices} unknown={unknown} />
       </SettingsSection>
 
-      <SettingsSection title="Danger zone">
+      <SettingsSection title="Recent security activity">
+        <SecurityActivity events={activity} />
+      </SettingsSection>
+
+      <SettingsSection title="Your data">
+        <ExportRow latest={exportState} available={env.storageAvailable} />
         <DeleteAccount
           email={user.email}
           hasPassword={hasPassword}
           linkedProviders={[...linkedProviders]}
           defaultOpen={reopenDelete}
         />
+      </SettingsSection>
+
+      <SettingsSection title="AI">
+        <AiSummarySection summary={ai} />
       </SettingsSection>
     </>
   );

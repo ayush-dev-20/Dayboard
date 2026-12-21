@@ -48,7 +48,7 @@ export function DeleteAccount({ email, hasPassword, linkedProviders, defaultOpen
     setPending(false);
 
     if (result.ok) {
-      router.replace("/sign-in?deleted=1");
+      router.replace("/sign-in?deletion=scheduled");
       router.refresh();
       return;
     }
@@ -76,7 +76,7 @@ export function DeleteAccount({ email, hasPassword, linkedProviders, defaultOpen
         open={step === "confirm"}
         onOpenChange={(open) => setStep(open ? "confirm" : "closed")}
         title="Delete your account?"
-        description="This permanently deletes your account and everything in it: tasks, todos, notes, projects, tags and AI usage. Backups may keep copies until they rotate out."
+        description="Your account and everything in it (tasks, todos, notes, projects, canvases and files) is deleted in 7 days. You are signed out everywhere now, and can sign in before then to cancel. Backups may keep copies until they rotate out."
         confirmLabel="Delete my account"
         requireText="DELETE"
         destructive

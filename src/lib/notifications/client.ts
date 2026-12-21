@@ -25,6 +25,16 @@ export function pushDeviceId(): string {
   }
 }
 
+/** A browser removed from the account starts again as a new device (V3 feature 12). */
+export function forgetPushDeviceId(): void {
+  fallbackDeviceId = null;
+  try {
+    localStorage.removeItem(DEVICE_KEY);
+  } catch {
+    // Nothing was saved.
+  }
+}
+
 export function hasPushApi(): boolean {
   return (
     typeof window !== "undefined" &&

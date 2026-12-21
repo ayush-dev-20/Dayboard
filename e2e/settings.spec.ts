@@ -17,11 +17,11 @@ test.describe("profile and preferences", () => {
     const { context, page } = await newUser(browser);
 
     await page.goto("/settings/account");
-    await expect(page.getByLabel("Name")).toHaveValue("Test User");
+    await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Test User");
     const save = page.getByRole("button", { name: "Save", exact: true });
     await expect(save).toBeDisabled();
 
-    await page.getByLabel("Name").fill("Priya Sharma");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Priya Sharma");
     await save.click();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
@@ -33,7 +33,7 @@ test.describe("profile and preferences", () => {
   test("a blank name is refused with a clear message", async ({ browser }) => {
     const { context, page } = await newUser(browser);
     await page.goto("/settings/account");
-    await page.getByLabel("Name").fill("   ");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("   ");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(alertIn(page).filter({ hasText: "Enter your name." })).toBeVisible();
     await context.close();
@@ -149,14 +149,17 @@ test.describe("sign-in methods and sessions", () => {
     const phonePage = await phone.newPage();
     await signIn(phonePage, account.email, account.password);
     await expect(phonePage).toHaveURL(/\/today/);
+    // The phone tells the server which device it is just after its first page loads (V3 feature 12).
+    await expect
+      .poll(() => phonePage.evaluate(() => sessionStorage.getItem("dayboard:device-registered")))
+      .not.toBeNull();
 
     await page.goto("/settings/account");
-    await expect(page.getByText("This device", { exact: true })).toBeVisible();
-    await expect(page.getByText("iPhone", { exact: true })).toBeVisible();
-    await expect(page.getByText(/Safari · /)).toBeVisible();
+    await expect(page.getByText("· This device")).toBeVisible();
+    await expect(page.getByText("Safari on iPhone", { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(page.getByText("iPhone", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Sign out Safari on iPhone" }).click();
+    await expect(page.getByRole("button", { name: "Sign out Safari on iPhone" })).toHaveCount(0);
     await phonePage.goto("/today");
     await expect(phonePage).toHaveURL(/\/sign-in/);
 
@@ -166,8 +169,8 @@ test.describe("sign-in methods and sessions", () => {
     await signIn(await tablet.newPage(), account.email, account.password);
     await signIn(await laptop.newPage(), account.email, account.password);
     await page.reload();
-    await page.getByRole("button", { name: "Sign out other devices" }).click();
-    await expect(page.getByRole("button", { name: "Sign out other devices" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Sign out all other devices" }).click();
+    await expect(page.getByRole("button", { name: "Sign out all other devices" })).toHaveCount(0);
 
     const tabletPage = tablet.pages()[0]!;
     await tabletPage.goto("/today");
@@ -271,7 +274,7 @@ test.describe("sign-in methods and sessions", () => {
 });
 
 test.describe("deleting an account", () => {
-  test("needs the typed word, then removes the account and everything attached to it", async ({
+  test("needs the typed word, then schedules the deletion and signs out everywhere", async ({
     browser,
   }) => {
     const { context, page, account, user } = await newUser(browser);
@@ -290,15 +293,15 @@ test.describe("deleting an account", () => {
     await expect(confirm).toBeEnabled();
     await confirm.click();
 
-    await expect(page).toHaveURL(/\/sign-in\?deleted=1/);
-    await expect(page.getByText("Your account has been deleted.")).toBeVisible();
-    expect(await rowCountsFor(user.id)).toEqual({ users: 0, sessions: 0, accounts: 0, prefs: 0 });
-
-    // Cannot sign back in, and the message doesn't say why.
-    await signIn(page, account.email, account.password);
-    await expect(alertIn(page)).toHaveText("Email or password is incorrect.");
+    await expect(page).toHaveURL(/\/sign-in\?deletion=scheduled/);
+    await expect(page.getByText("Your account will be deleted in 7 days.")).toBeVisible();
+    // Nothing is removed yet (V3 feature 12): only the sessions.
+    expect(await rowCountsFor(user.id)).toEqual({ users: 1, sessions: 0, accounts: 1, prefs: 1 });
     await page.goto("/today");
     await expect(page).toHaveURL(/\/sign-in/);
+
+    await signIn(page, account.email, account.password);
+    await expect(page.getByRole("region", { name: "Account deletion" })).toBeVisible();
     await context.close();
   });
 
@@ -341,12 +344,12 @@ test.describe("deleting an account", () => {
     await reauth.getByLabel("Or use your password").fill(account.password);
     await reauth.getByRole("button", { name: "Continue", exact: true }).click();
 
-    // Fresh session now: back to the typed confirmation, and the deletion succeeds.
+    // Fresh session now: back to the typed confirmation, and the deletion is scheduled.
     await expect(page.getByRole("heading", { name: "Delete your account?" })).toBeVisible();
     await page.getByLabel("Type DELETE to confirm").fill("DELETE");
     await page.getByRole("button", { name: "Delete my account" }).click();
-    await expect(page).toHaveURL(/\/sign-in\?deleted=1/);
-    expect((await rowCountsFor(user.id)).users).toBe(0);
+    await expect(page).toHaveURL(/\/sign-in\?deletion=scheduled/);
+    expect((await rowCountsFor(user.id)).sessions).toBe(0);
     await context.close();
   });
 
@@ -370,8 +373,8 @@ test.describe("deleting an account", () => {
     await expect(page.getByRole("heading", { name: "Delete your account?" })).toBeVisible();
     await page.getByLabel("Type DELETE to confirm").fill("DELETE");
     await page.getByRole("button", { name: "Delete my account" }).click();
-    await expect(page).toHaveURL(/\/sign-in\?deleted=1/);
-    expect((await rowCountsFor(user.id)).users).toBe(0);
+    await expect(page).toHaveURL(/\/sign-in\?deletion=scheduled/);
+    expect((await rowCountsFor(user.id)).sessions).toBe(0);
     await context.close();
   });
 
@@ -425,9 +428,9 @@ test.describe("one person's data is never another's", () => {
     await a.page.goto("/settings/account");
     await expect(a.page.getByText(`${a.account.email} · verified`)).toBeVisible();
     await expect(a.page.getByText(b.account.email)).toHaveCount(0);
-    await expect(a.page.getByText("This device", { exact: true })).toBeVisible();
+    await expect(a.page.getByText(/This device/)).toBeVisible();
     // Only A's one session: no "Sign out other devices" even though B is signed in elsewhere.
-    await expect(a.page.getByRole("button", { name: "Sign out other devices" })).toHaveCount(0);
+    await expect(a.page.getByRole("button", { name: "Sign out all other devices" })).toHaveCount(0);
 
     // Signing A out everywhere never touches B.
     await signOut(a.page);

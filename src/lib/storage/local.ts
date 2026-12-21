@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { KEY_PATTERN } from "./keys";
 import { signToken } from "./tokens";
@@ -13,6 +13,7 @@ export type BlobStore = {
   put(key: string, bytes: Uint8Array, mime: string): Promise<void>;
   get(key: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
   delete(key: string): Promise<void>;
+  list(prefix: string): Promise<string[]>;
 };
 
 type Shared = { __dayboardBlobs?: Map<string, { bytes: Uint8Array; mime: string }> };
@@ -33,6 +34,9 @@ export function memoryBlobStore(): BlobStore {
     },
     async delete(key) {
       blobs.delete(key);
+    },
+    async list(prefix) {
+      return [...blobs.keys()].filter((k) => k.startsWith(prefix));
     },
   };
 }
@@ -66,6 +70,19 @@ export function diskBlobStore(directory: string): BlobStore {
       const file = fileFor(key);
       await rm(file, { force: true });
       await rm(`${file}.mime`, { force: true });
+    },
+    async list(prefix) {
+      if (prefix.includes("..") || path.isAbsolute(prefix))
+        throw new Error("Not a storage prefix.");
+      let entries: string[];
+      try {
+        entries = await readdir(root, { recursive: true });
+      } catch {
+        return [];
+      }
+      return entries
+        .map((e) => e.split(path.sep).join("/"))
+        .filter((e) => e.startsWith(prefix) && KEY_PATTERN.test(e));
     },
   };
 }
@@ -117,6 +134,12 @@ export function createLocalStorage({ store, secret, baseUrl, now = Date.now }: L
     },
     async delete(key) {
       await store.delete(key);
+    },
+    async put(key, bytes, mime) {
+      await store.put(key, bytes, mime);
+    },
+    async list(prefix) {
+      return store.list(prefix);
     },
   };
   return service;

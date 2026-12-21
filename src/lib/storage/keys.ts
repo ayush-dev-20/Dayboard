@@ -42,6 +42,22 @@ export function isVoiceKeyOf(userId: string, captureId: string, key: string): bo
   return key.startsWith(`voice/${userId}/${captureId}/`) && !key.includes("..");
 }
 
-/** Keys are only ever made by `createStorageKey` or `createVoiceKey`; anything else is refused by the local drivers. */
+/** A finished account export (V3 feature 12): `u/{userId}/exports/{exportId}/{random}`, under the person's own prefix. */
+export function createExportKey(
+  userId: string,
+  exportId: string,
+  random: () => string = () => randomBytes(16).toString("hex"),
+): string {
+  if (!UUID.test(userId) || !UUID.test(exportId)) throw new Error("Ids must be UUIDs.");
+  return `u/${userId}/exports/${exportId}/${random()}`;
+}
+
+/** Every prefix that holds a person's objects. The deletion sweep empties all of them (V3 feature 12). */
+export const userPrefixes = (userId: string): string[] => {
+  if (!UUID.test(userId)) throw new Error("Ids must be UUIDs.");
+  return [`u/${userId}/`, `voice/${userId}/`];
+};
+
+/** Keys are only ever made by the functions above; anything else is refused by the local drivers. */
 export const KEY_PATTERN =
-  /^(?:u\/[0-9a-f-]{36}\/\d{4}\/\d{2}\/[0-9a-f-]{36}|voice\/[0-9a-f-]{36}\/[0-9a-f-]{36})\/[0-9a-f]{32}$/;
+  /^(?:u\/[0-9a-f-]{36}\/\d{4}\/\d{2}\/[0-9a-f-]{36}|u\/[0-9a-f-]{36}\/exports\/[0-9a-f-]{36}|voice\/[0-9a-f-]{36}\/[0-9a-f-]{36})\/[0-9a-f]{32}$/;

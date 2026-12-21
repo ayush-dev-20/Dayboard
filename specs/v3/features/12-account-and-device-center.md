@@ -2,6 +2,36 @@
 
 > **Build position: twelfth V3 feature** (V3 plan phase 9). It can start earlier, because the sessions part needs only V1; the export and deletion parts need the worker (V2 feature 08) and the earlier V3 data. Behaviour is in V3 product spec §14 (Account/device management) and technical spec §14 and §15. Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-20)
+
+Checked against the code, the schema (every `user_id`-like column) and the hand-offs in `agent_docs/`. Resolutions are the builder's, marked vetoable.
+
+| Spec says | Codebase reality | Resolution |
+|---|---|---|
+| Delete sweeps "objects under `u/{userId}/`" | Voice audio is under `voice/{userId}/`, not `u/`. And today's `deleteAccount` cascades the `attachments` rows, so **the stored files are orphaned in the bucket now**. | ✅ The sweep deletes both prefixes, plus every key named by a row, before the user row goes. |
+| Storage service is reused | `StorageService` can presign, read and delete; it **cannot write from the server or list a prefix**. | ✅ Add `put` and `list` to the interface (S3 and local drivers). |
+| Export is "built by the worker job" | Production is Vercel + Neon in tick mode; GitHub's cron fires every 2–5 hours (`background-worker-and-jobs_v2.md`). | ✅ Same job, but the request also runs it with `after()`, as agent runs do. The tick is the fallback. The deletion sweep only needs the tick (7-day delay); **without `JOBS_TICK_SECRET` or a worker it never runs**. |
+| ZIP "in streaming chunks", capped at 2 GB | A function has about 1–2 GB of memory and 60 s; the allowance is 500 MB a person and the free bucket is 10 GB. | ✅ Built in memory with `fflate`; attached files are included up to **200 MB**, the rest are listed in `README.txt`. Text is always complete. |
+| "the app's own Markdown writer, `src/lib/editor/markdown.ts`" | That file only reads Markdown in. The writer is `lib/editor/clipboard/serialize-markdown.ts`. | ✅ Use `serializeMarkdown`. |
+| "Remove the user row through Better Auth (`deleteUser`)" | `auth.api.deleteUser` needs the person's session; by the sweep every session is revoked. | ✅ `(await auth.$context).internalAdapter.deleteUser(id)`, and `deleteUserSessions` at request time. Only `verification` rows are removed directly (Better Auth has no way to find them by person). |
+| Job `account.delete` | Job rows cascade with their `user_id`, and a payload naming the person would survive the sweep. | ✅ A scheduled job with an empty payload that reads `pending_deletions`. |
+| "no row anywhere holds that user id" | Others' comments keep `@[user-id]` in their text and a `mentions uuid[]`; `verification` rows hold ids; pending invitations hold the person's email. | ✅ The sweep scrubs mentions to "Former member" and deletes those rows. The test scans **every column of every table**. |
+| `device_id` is "the same id that V2 sync and push use" | Push has a browser id (`dayboard.push-device`, UUID v4); the offline database has its own separate one. | ✅ The push id is the device id, so push rows and devices line up. The offline database id is left alone. |
+| `x-device-id` header on the first request | Server Actions are how this app writes. | ✅ A `registerDevice` action called from the app shell, at most hourly per tab. |
+| "Changing email or password" needs a fresh session | `changeEmail` and `changePassword` do not check it today. | ✅ Added, with the existing sign-in-again message. |
+| Security events "come from Better Auth hooks and our actions" | Sign-in: `session.create` hook. Password reset: `onPasswordReset`. Email change completes in a link, detected in the `user.update` hooks. | ✅ Wired there. |
+| Cancel link in the confirmation email | All sessions are revoked, and a token link that cancels without sign-in would be a new credential. | ✅ The email links to sign-in; the banner there cancels. |
+| Spec silence: MCP tokens during the grace period | A token is access, like a session. | ✅ Revoked at request. Automations, reminders and data are otherwise untouched. |
+| Lower `updateAge` (optional) | Device `last_seen_at` gives hour accuracy without it. | ✅ Unchanged. |
+
+### What already exists that we reuse (do NOT rebuild)
+
+- Better Auth sessions and freshness (`FRESH_SESSION_SECONDS`, `isSessionFresh`), `findUserSessionToken`, `revokeSession`, `revokeOtherSessions`, the re-auth dialog in `delete-account.tsx`.
+- `describeUserAgent`, `ConfirmDialog`, `SettingsSection`/`SettingsRow`.
+- `pushDeviceId()`, `push_subscriptions` and `lib/notifications/subscriptions.ts`.
+- The job queue (`enqueue`, `registerHandler`, `job_schedules`, `runTick`), `getStorage`, `getEmailSender`/`sendEmail` with templates.
+- `serializeMarkdown`, `exportMemories`, `revokeAllTokens`, calendar `disconnectAccount`, `deleteLocalDatabase`, `ai_usage`.
+
 ## 1. Scope
 
 **Already built in V1 (feature 01), and kept:** the Sessions list (`sessions-section.tsx`: a device label from `describeUserAgent`, browser, last active, "this device"), **Sign out one session** and **Sign out all other sessions** (`revokeSession`, `revokeOtherSessions` in `src/actions/settings.ts`, using Better Auth), and **Delete account** (`deleteAccount`: typed confirmation, a session at most 10 minutes old, then the user row and everything cascading from it).
@@ -184,16 +214,32 @@ Settings → **Account** keeps profile, sign-in methods and password. New or cha
 
 ## 11. Definition of done
 
-- [ ] ADR 0023 written before building: the device model and side table, the export format and ZIP library, deletion with grace period and a ledger, what stays out
-- [ ] The Devices section works (name, sign out, remove, others), and sensitive actions need a fresh session
-- [ ] Security activity is recorded and shown without private data
-- [ ] A person can export their workspace; it contains only their data; downloads expire
-- [ ] Deleting an account removes every row and every stored file, tested table by table, after a cancellable grace period
-- [ ] Notification-device switches work once V2 feature 14 exists (until then the section is hidden)
-- [ ] No tokens, ids or raw user-agents shown; no content in emails or the ledger
-- [ ] Axe passes; 360 px
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/account-and-device-center_v3.md` written and indexed; an "As built" section here lists every deviation
+- [x] ADR 0023 written before building: the device model and side table, the export format and ZIP library, deletion with grace period and a ledger, what stays out
+- [x] The Devices section works (name, sign out, remove, others), and sensitive actions need a fresh session
+- [x] Security activity is recorded and shown without private data
+- [x] A person can export their workspace; it contains only their data; downloads expire
+- [x] Deleting an account removes every row and every stored file, tested table by table, after a cancellable grace period
+- [x] Notification-device switches work once V2 feature 14 exists (until then the section is hidden)
+- [x] No tokens, ids or raw user-agents shown; no content in emails or the ledger
+- [x] Axe passes; 360 px
+- [x] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
+- [x] `agent_docs/account-and-device-center_v3.md` written and indexed; an "As built" section here lists every deviation
+
+---
+
+## 11a. As built (2026-12-20)
+
+Differences from this spec, beyond the reality check in §0:
+
+- `devices` has the key `(user_id, id)`, not `id` alone, so another person's id is simply their own separate row. `session_devices` has no foreign key to `devices`.
+- Device ids are the push id (UUID v4), not UUID v7.
+- Security events add `DEVICE_REMOVED`. A password change does not also record a sign-in.
+- A removed device clears its local data when the same browser next signs in.
+- Old devices are not moved to a separate "Past devices" list: they stay in the list, marked "Signed out", with **Forget**. The row has plain buttons rather than a `…` menu on phones.
+- The export also holds `inbox.json` and `weekly-reviews.json`. Other people's ids in the person's own comments are written as "@someone".
+- A second deletion request while one is waiting keeps the first date.
+- "Notifications" can only be switched off from here; turning them on needs that device's own permission.
+- The browser-blocked-permission hint in §5 is not shown: the server cannot know it for another device.
 
 ---
 

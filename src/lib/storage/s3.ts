@@ -4,6 +4,7 @@ import {
   CopyObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -150,6 +151,21 @@ export function createS3Storage(settings: S3Settings, client = createS3Client(se
       } catch (error) {
         if (!isMissing(error)) throw error;
       }
+    },
+    async put(key, bytes, mime) {
+      await client.send(new PutObjectCommand({ Bucket, Key: key, Body: bytes, ContentType: mime }));
+    },
+    async list(prefix) {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const out = await client.send(
+          new ListObjectsV2Command({ Bucket, Prefix: prefix, ContinuationToken: token }),
+        );
+        for (const item of out.Contents ?? []) if (item.Key) keys.push(item.Key);
+        token = out.IsTruncated ? out.NextContinuationToken : undefined;
+      } while (token);
+      return keys;
     },
   };
   return service;

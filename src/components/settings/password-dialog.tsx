@@ -90,7 +90,7 @@ export function PasswordDialog({ mode }: { mode: "change" | "set" }) {
           {needsRecentSignIn ? (
             <ReauthNotice
               className="mt-4"
-              message="For your security, sign in again before setting a password."
+              message={`For your security, sign in again before ${mode === "change" ? "changing your" : "setting a"} password.`}
             />
           ) : null}
           <div className="mt-4 flex flex-col gap-4">

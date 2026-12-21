@@ -1,5 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { DeletionBanner } from "@/components/account/deletion-banner";
+import { DeviceRegistrar } from "@/components/account/device-registrar";
 import { AppShell } from "@/components/layout/app-shell";
 import { ThemeSync } from "@/components/layout/theme-sync";
 import { SessionHint } from "@/components/layout/session-hint";
@@ -18,6 +20,7 @@ import { SIDEBAR_COOKIE } from "@/components/layout/sidebar-state";
 import { requireUser } from "@/lib/session";
 import { listSharedByMe, listSharedWithMe } from "@/modules/sharing/service";
 import { getMemoryPrefs } from "@/modules/memory/service";
+import { getPendingDeletion } from "@/modules/account/deletion";
 import { countPendingApprovals } from "@/modules/automations/queries";
 import { voiceEnabledFor } from "@/lib/voice/availability";
 
@@ -42,6 +45,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     sharedByMe,
     memory,
     pendingApprovals,
+    deletion,
   ] = await Promise.all([
     listProjectRefs(user.id),
     listTags(user.id),
@@ -56,6 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     listSharedByMe(user.id),
     getMemoryPrefs(user.id),
     countPendingApprovals(user.id),
+    getPendingDeletion(user.id),
   ]);
 
   return (
@@ -92,7 +97,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     >
       <PushHeartbeat />
       <SessionHint userId={user.id} expiresAt={user.sessionExpiresAt.toISOString()} />
-      <AppShell name={user.name} email={user.email} sidebarCollapsed={sidebarCollapsed}>
+      <DeviceRegistrar sessionKey={user.sessionCreatedAt.toISOString()} />
+      <AppShell
+        name={user.name}
+        email={user.email}
+        sidebarCollapsed={sidebarCollapsed}
+        notice={
+          deletion ? (
+            <DeletionBanner
+              date={new Intl.DateTimeFormat("en-GB", {
+                dateStyle: "long",
+                timeZone: preferences.timezone,
+              }).format(new Date(deletion.executeAfter))}
+            />
+          ) : null
+        }
+      >
         <ThemeSync theme={preferences.theme} />
         {children}
       </AppShell>

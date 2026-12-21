@@ -228,3 +228,59 @@ export function mentionMessage(opts: {
     text: plain([line], opts.url, footnote),
   };
 }
+
+export function exportReadyMessage(opts: { to: string; url: string }): EmailMessage {
+  const footnote = "If you didn't ask for this, change your password and check your devices.";
+  return {
+    template: "export-ready",
+    to: opts.to,
+    subject: "Your Dayboard export is ready",
+    link: opts.url,
+    html: layout({
+      heading: "Your export is ready",
+      paragraphs: ["Sign in to download it from Settings. The file is removed after 24 hours."],
+      cta: "Go to your account",
+      link: opts.url,
+      footnote,
+    }),
+    text: plain(
+      ["Your export is ready. Sign in to download it from Settings within 24 hours."],
+      opts.url,
+      footnote,
+    ),
+  };
+}
+
+export function deletionScheduledMessage(opts: {
+  to: string;
+  url: string;
+  /** Already written for a person, such as "27 December 2026". */
+  date: string;
+}): EmailMessage {
+  const date = escapeHtml(opts.date);
+  const footnote = "If you didn't ask for this, sign in, cancel it and change your password.";
+  return {
+    template: "deletion-scheduled",
+    to: opts.to,
+    subject: "Your Dayboard account will be deleted",
+    link: opts.url,
+    html: layout({
+      heading: "Your account is scheduled for deletion",
+      paragraphs: [
+        `Your account and everything in it will be deleted on ${date}. You've been signed out everywhere.`,
+        "To keep it, sign in before then and choose Cancel deletion.",
+      ],
+      cta: "Sign in",
+      link: opts.url,
+      footnote,
+    }),
+    text: plain(
+      [
+        `Your Dayboard account and everything in it will be deleted on ${opts.date}.`,
+        "To keep it, sign in before then and choose Cancel deletion.",
+      ],
+      opts.url,
+      footnote,
+    ),
+  };
+}

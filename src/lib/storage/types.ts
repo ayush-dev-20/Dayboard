@@ -26,6 +26,10 @@ export type StorageService = {
   /** A copy of an object under another key, inside the service. False when the source is missing. */
   copy(from: string, to: string): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /** Writes an object from the server (the account export, V3 feature 12). */
+  put(key: string, bytes: Uint8Array, mime: string): Promise<void>;
+  /** Every key under a prefix. Used to empty a deleted person's space (V3 feature 12). */
+  list(prefix: string): Promise<string[]>;
 };
 
 export type StorageSettings = {

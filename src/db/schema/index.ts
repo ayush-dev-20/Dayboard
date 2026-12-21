@@ -26,3 +26,4 @@ export * from "./todos";
 export * from "./views";
 export * from "./voice";
 export * from "./memory";
+export * from "./account";

@@ -45,6 +45,7 @@ Add one line per feature when you create its file. Keep it sorted by phase, then
 | AI agent runtime and MCP              | V3    | Done (no real-model run yet)   | [ai-agent-runtime_v3.md](ai-agent-runtime_v3.md)                                 |
 | Memory controls                       | V3    | Done (no real-model run yet)   | [memory-controls_v3.md](memory-controls_v3.md)                                   |
 | Unified command center                | V3    | Done                           | [unified-command-center_v3.md](unified-command-center_v3.md)                     |
+| Account and device center             | V3    | Done                           | [account-and-device-center_v3.md](account-and-device-center_v3.md)               |
 
 Status is `Done` or `In progress`.
 

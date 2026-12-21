@@ -81,6 +81,7 @@
     "date-fns": "4.4.0",
     "dexie": "4.4.6",
     "drizzle-orm": "0.45.3",
+    "fflate": "0.8.4",
     "frimousse": "0.4.0",
     "lucide-react": "1.49.0",
     "motion": "14.0.0",

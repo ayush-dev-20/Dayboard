@@ -6,7 +6,13 @@ import { AppError } from "@/lib/errors";
 vi.mock("@/lib/session", async () => {
   // The real `requireUser` names the person as the actor of the events written during the action (V3 feature 07).
   const { noteActor } = await import("@/modules/events/context");
+  const { isSessionFresh } = await import("@/lib/auth-methods");
   return {
+    requireFreshSession: (user: { sessionCreatedAt: Date }) => {
+      if (!isSessionFresh(user.sessionCreatedAt, 600)) {
+        throw new AppError("UNAUTHENTICATED", "For your security, sign in again first.");
+      }
+    },
     requireUser: async () => {
       const user = (globalThis as { __testUser?: { id: string } | null }).__testUser;
       if (!user) throw new AppError("UNAUTHENTICATED");

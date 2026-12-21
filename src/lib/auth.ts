@@ -16,10 +16,17 @@ import { env } from "@/lib/env";
 import { uuidv7 } from "@/lib/ids";
 import { ensureDefaultViews } from "@/db/mutations/views";
 import { createDefaultPreferences } from "@/lib/preferences";
+import { recordSecurityEvent, requestOrigin } from "@/modules/account/security";
 
 // A session older than this is "not fresh": sensitive actions (delete account) ask the user to
 // sign in again first.
 export const FRESH_SESSION_SECONDS = 60 * 10;
+
+// Requests in which the email address is being changed, so the "after" hook can tell that from other profile updates.
+const changingEmail = new WeakSet<object>();
+
+const originOf = (ctx: { headers?: Headers } | null | undefined) =>
+  ctx?.headers ? requestOrigin(ctx.headers) : {};
 
 export const auth = betterAuth({
   appName: "Dayboard",
@@ -41,6 +48,13 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
       sendEmail(resetPasswordMessage({ to: user.email, name: user.name, url }));
+    },
+    onPasswordReset: async ({ user }, request) => {
+      await recordSecurityEvent(
+        user.id,
+        "PASSWORD_CHANGED",
+        request ? requestOrigin(request.headers) : {},
+      );
     },
   },
 
@@ -83,9 +97,8 @@ export const auth = betterAuth({
         sendEmail(changeEmailMessage({ to: user.email, newEmail, url }));
       },
     },
-    // Deletion is exposed only through our own `deleteAccount` action, which also checks the
-    // typed confirmation and session freshness.
-    deleteUser: { enabled: true },
+    // Better Auth's own delete-user endpoint stays off: it would remove the account at once, past the seven-day grace
+    // period and without removing files (V3 feature 12, docs/decisions/0023).
   },
 
   rateLimit: {
@@ -115,6 +128,39 @@ export const auth = betterAuth({
           // One List view per collection (V2 feature 06 §2). Reads make them on demand too, so a
           // failure here never blocks sign-up.
           await ensureDefaultViews(user.id).catch(() => undefined);
+        },
+      },
+      update: {
+        before: async (data, ctx) => {
+          if (ctx && data.email) changingEmail.add(ctx);
+        },
+        after: async (user, ctx) => {
+          if (!ctx || !changingEmail.delete(ctx)) return;
+          await recordSecurityEvent(user.id, "EMAIL_CHANGED", originOf(ctx));
+        },
+      },
+    },
+    // Recent security activity (V3 feature 12 §4).
+    session: {
+      create: {
+        after: async (session, ctx) => {
+          // Changing the password swaps this browser's session for a new one: not a sign-in.
+          if (ctx?.path === "/change-password") return;
+          await recordSecurityEvent(session.userId, "SIGN_IN", {
+            userAgent: session.userAgent,
+            ipAddress: session.ipAddress,
+          });
+        },
+      },
+    },
+    account: {
+      create: {
+        after: async (account, ctx) => {
+          if (account.providerId === "credential") return;
+          const person = await ctx?.context.internalAdapter.findUserById(account.userId);
+          // Signing up with a provider is not "linking" one.
+          if (person && Date.now() - person.createdAt.getTime() < 60_000) return;
+          await recordSecurityEvent(account.userId, "PROVIDER_LINKED", originOf(ctx));
         },
       },
     },

@@ -246,6 +246,13 @@
       "when": 1797511864059,
       "tag": "0034_memory_controls",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797755796384,
+      "tag": "0035_account_center",
+      "breakpoints": true
     }
   ]
 }

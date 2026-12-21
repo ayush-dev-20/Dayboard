@@ -4,7 +4,9 @@ export type EmailTemplate =
   | "magic-link"
   | "change-email"
   | "share-invitation"
-  | "mention";
+  | "mention"
+  | "export-ready"
+  | "deletion-scheduled";
 
 export type EmailMessage = {
   template: EmailTemplate;

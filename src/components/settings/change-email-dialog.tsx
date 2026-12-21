@@ -15,12 +15,14 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { ReauthNotice } from "./reauth-notice";
 
 export function ChangeEmailDialog({ currentEmail }: { currentEmail: string }) {
   const [open, setOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | undefined>();
+  const [needsRecentSignIn, setNeedsRecentSignIn] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -31,6 +33,7 @@ export function ChangeEmailDialog({ currentEmail }: { currentEmail: string }) {
       setError(null);
       setFieldError(undefined);
       setSentTo(null);
+      setNeedsRecentSignIn(false);
     }
   }
 
@@ -38,11 +41,13 @@ export function ChangeEmailDialog({ currentEmail }: { currentEmail: string }) {
     event.preventDefault();
     setError(null);
     setFieldError(undefined);
+    setNeedsRecentSignIn(false);
     startTransition(async () => {
       const result = await changeEmail({ newEmail });
       if (!result.ok) {
         const field = result.error.fieldErrors?.newEmail;
         if (field) setFieldError(field);
+        else if (result.error.code === "UNAUTHENTICATED") setNeedsRecentSignIn(true);
         else setError(result.error.message);
         return;
       }
@@ -75,6 +80,12 @@ export function ChangeEmailDialog({ currentEmail }: { currentEmail: string }) {
               Your sign-in email changes after you approve it from your current address.
             </DialogDescription>
             {error ? <Alert className="mt-4">{error}</Alert> : null}
+            {needsRecentSignIn ? (
+              <ReauthNotice
+                className="mt-4"
+                message="For your security, sign in again before changing your email."
+              />
+            ) : null}
             <Field id="change-email-new" label="New email" error={fieldError} className="mt-4">
               {(a11y) => (
                 <Input

@@ -2,7 +2,8 @@ import "server-only";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { auth, FRESH_SESSION_SECONDS } from "@/lib/auth";
+import { isSessionFresh } from "@/lib/auth-methods";
 import { AppError } from "@/lib/errors";
 import { safeNextPath } from "@/lib/redirects";
 import { noteActor } from "@/modules/events/context";
@@ -54,4 +55,11 @@ export async function requireUser(options: { redirect?: boolean } = {}): Promise
     sessionCreatedAt: new Date(session.session.createdAt),
     sessionExpiresAt: new Date(session.session.expiresAt),
   };
+}
+
+/** For actions that change how someone gets in, or destroy things. The UI answers this by offering to sign in again. */
+export function requireFreshSession(user: { sessionCreatedAt: Date }) {
+  if (!isSessionFresh(user.sessionCreatedAt, FRESH_SESSION_SECONDS)) {
+    throw new AppError("UNAUTHENTICATED", "For your security, sign in again first.");
+  }
 }

@@ -7,11 +7,13 @@ import { db } from "@/db/client";
 import { findUserSessionToken } from "@/db/queries/sessions";
 import { userPreferences } from "@/db/schema";
 import { runAction, type ActionResult } from "@/lib/actions";
-import { auth, FRESH_SESSION_SECONDS } from "@/lib/auth";
-import { canUnlink, isSessionFresh, LAST_METHOD_MESSAGE } from "@/lib/auth-methods";
+import { auth } from "@/lib/auth";
+import { canUnlink, LAST_METHOD_MESSAGE } from "@/lib/auth-methods";
 import { AppError } from "@/lib/errors";
 import { recomputeAllReminders } from "@/lib/notifications/reminders";
-import { requireUser } from "@/lib/session";
+import { requireFreshSession, requireUser } from "@/lib/session";
+import { requestDeletion } from "@/modules/account/deletion";
+import { recordSecurityEvent, requestOrigin } from "@/modules/account/security";
 import { revokeAllTokens } from "@/modules/agents/mcp/tokens";
 import {
   changeEmailSchema,
@@ -23,15 +25,6 @@ import {
   updatePreferencesSchema,
   updateProfileSchema,
 } from "@/lib/validations/settings";
-
-const REAUTH_MESSAGE = "For your security, sign in again first.";
-
-function requireFreshSession(user: { sessionCreatedAt: Date }) {
-  if (!isSessionFresh(user.sessionCreatedAt, FRESH_SESSION_SECONDS)) {
-    // The UI answers this one by offering to sign in again (see DeleteAccountDialog).
-    throw new AppError("UNAUTHENTICATED", REAUTH_MESSAGE);
-  }
-}
 
 export async function updateProfile(input: unknown): Promise<ActionResult<{ name: string }>> {
   return runAction("settings.updateProfile", async () => {
@@ -87,6 +80,7 @@ export async function updatePreferences(input: unknown): Promise<ActionResult> {
 export async function changeEmail(input: unknown): Promise<ActionResult> {
   return runAction("settings.changeEmail", async () => {
     const user = await requireUser();
+    requireFreshSession(user);
     const { newEmail } = changeEmailSchema.parse(input);
 
     if (newEmail.toLowerCase() === user.email.toLowerCase()) {
@@ -103,7 +97,8 @@ export async function changeEmail(input: unknown): Promise<ActionResult> {
 
 export async function changePassword(input: unknown): Promise<ActionResult> {
   return runAction("settings.changePassword", async () => {
-    await requireUser();
+    const user = await requireUser();
+    requireFreshSession(user);
     const values = changePasswordSchema.parse(input);
     try {
       await auth.api.changePassword({
@@ -115,6 +110,7 @@ export async function changePassword(input: unknown): Promise<ActionResult> {
         fieldErrors: { currentPassword: "Your current password is incorrect." },
       });
     }
+    await recordSecurityEvent(user.id, "PASSWORD_CHANGED", requestOrigin(await headers()));
   });
 }
 
@@ -143,6 +139,7 @@ export async function unlinkProvider(input: unknown): Promise<ActionResult> {
     if (!canUnlink(linked, provider)) throw new AppError("CONFLICT", LAST_METHOD_MESSAGE);
 
     await auth.api.unlinkAccount({ headers: requestHeaders, body: { accountId: target.id } });
+    await recordSecurityEvent(user.id, "PROVIDER_UNLINKED", requestOrigin(requestHeaders));
     revalidatePath("/settings", "layout");
   });
 }
@@ -160,15 +157,19 @@ export async function revokeSession(input: unknown): Promise<ActionResult> {
     const token = await findUserSessionToken(user.id, sessionId);
     if (!token) throw new AppError("NOT_FOUND");
 
-    await auth.api.revokeSession({ headers: await headers(), body: { token } });
+    const requestHeaders = await headers();
+    await auth.api.revokeSession({ headers: requestHeaders, body: { token } });
+    await recordSecurityEvent(user.id, "SESSION_REVOKED", requestOrigin(requestHeaders));
     revalidatePath("/settings", "layout");
   });
 }
 
 export async function revokeOtherSessions(): Promise<ActionResult> {
   return runAction("settings.revokeOtherSessions", async () => {
-    await requireUser();
-    await auth.api.revokeOtherSessions({ headers: await headers() });
+    const user = await requireUser();
+    const requestHeaders = await headers();
+    await auth.api.revokeOtherSessions({ headers: requestHeaders });
+    await recordSecurityEvent(user.id, "OTHERS_REVOKED", requestOrigin(requestHeaders));
     revalidatePath("/settings", "layout");
   });
 }
@@ -179,8 +180,10 @@ export async function deleteAccount(input: unknown): Promise<ActionResult> {
     deleteAccountSchema.parse(input);
     requireFreshSession(user);
 
-    // The user row is removed; foreign keys cascade to sessions, accounts, preferences and every
-    // table added by later features.
-    await auth.api.deleteUser({ headers: await headers(), body: {} });
+    // Nothing is removed yet: the person is signed out everywhere and has seven days to sign in and cancel.
+    const requestHeaders = await headers();
+    await requestDeletion(user.id, requestOrigin(requestHeaders));
+    // Clears this browser's cookie. The session row is already gone, so a failure here is harmless.
+    await auth.api.signOut({ headers: requestHeaders }).catch(() => undefined);
   });
 }

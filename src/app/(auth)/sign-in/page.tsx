@@ -18,6 +18,13 @@ function noticeFor(params: Record<string, string | string[] | undefined>) {
   if (firstParam(params.deleted) === "1") {
     return { tone: "info" as const, message: "Your account has been deleted." };
   }
+  if (firstParam(params.deletion) === "scheduled") {
+    return {
+      tone: "info" as const,
+      message:
+        "You're signed out. Your account will be deleted in 7 days. Sign in before then to cancel.",
+    };
+  }
   const error = firstParam(params.error);
   if (error && LINK_ERROR_CODES.has(error)) {
     return {

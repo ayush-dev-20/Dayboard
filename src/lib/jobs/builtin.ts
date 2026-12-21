@@ -12,6 +12,7 @@ import { ensureNotificationHandlers } from "@/lib/notifications/handlers";
 import { ensureEventHandlers } from "@/modules/events/handlers";
 import { ensureAutomationHandlers } from "@/modules/automations/handlers";
 import { ensureAgentHandlers } from "@/modules/agents/handlers";
+import { ensureAccountHandlers } from "@/modules/account/handlers";
 
 // The job types this release ships (V2 feature 08 §5). Later features register theirs in their own modules.
 // Each entry point calls `ensureBuiltinHandlers` once before it runs jobs.
@@ -37,6 +38,8 @@ export function ensureBuiltinHandlers(): void {
   ensureAutomationHandlers();
   // Agent runs, applying an approved plan and pruning old runs (V3 feature 09) live in their own module.
   ensureAgentHandlers();
+  // The data export, account deletion and their cleanup (V3 feature 12) live in their own module.
+  ensureAccountHandlers();
   if (!findHandler("system.ping")) {
     registerHandler({
       type: "system.ping",

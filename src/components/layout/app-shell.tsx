@@ -18,6 +18,8 @@ type Props = {
   email: string;
   /** From the `sidebar_collapsed` cookie, so the first render already has the right width. */
   sidebarCollapsed: boolean;
+  /** A message above every page, such as a waiting account deletion. */
+  notice?: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -27,7 +29,7 @@ type Props = {
  * 1px border) that scrolls on its own. Below 1024px the sidebar becomes a sheet and, on phones, a
  * bottom nav, and the page scrolls as a whole.
  */
-export function AppShell({ name, email, sidebarCollapsed, children }: Props) {
+export function AppShell({ name, email, sidebarCollapsed, notice, children }: Props) {
   return (
     <CommandProvider>
       <VoiceProvider>
@@ -49,6 +51,7 @@ export function AppShell({ name, email, sidebarCollapsed, children }: Props) {
                   // from the bottom), so the last thing on a page can always be tapped.
                   className="px-4 pt-6 pb-[calc(56px+env(safe-area-inset-bottom)+7.5rem)] md:px-8 md:pt-8 md:pb-12"
                 >
+                  {notice}
                   {children}
                 </main>
               </div>

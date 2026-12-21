@@ -30,6 +30,7 @@ Filename: `NNNN-short-title.md` (for example `0001-use-better-auth.md`). Numbers
 | [0020](0020-domain-events-and-outbox.md)                       | Domain events: the event log is the outbox, deliveries fan out to consumers             | Accepted |
 | [0021](0021-automation-engine.md)                              | Automation engine: a fixed registry, runs with idempotent effects, approvals as a table | Accepted |
 | [0022](0022-ai-agent-runtime.md)                               | AI agent runtime: declared tools, staged changes, approval bound to the exact input     | Accepted |
+| [0023](0023-account-devices-export-deletion.md)                | Account: device model, export format and ZIP library, deletion with grace and ledger    | Accepted |
 | [0025](0025-mcp-server.md)                                     | MCP server: a hand-written stateless endpoint over the same registry, personal tokens   | Accepted |
 | [0026](0026-weekly-review-facts-and-suggestions.md)            | Weekly review: facts computed in code, suggestions checked against them                 | Accepted |
 | [0027](0027-tinted-chips-for-status-project-and-tag.md)        | Tinted chips for status, project and tag                                                | Accepted |

@@ -1154,3 +1154,9 @@ export async function automationEnabledOf(id: string) {
   const [row] = await sql<{ enabled: boolean }[]>`select enabled from automations where id = ${id}`;
   return row?.enabled ?? null;
 }
+
+/** Brings a waiting account deletion forward, as if its seven days had passed, and makes the sweep due. */
+export async function makeDeletionDue(userId: string) {
+  await sql`update pending_deletions set execute_after = now() - interval '1 minute' where user_id = ${userId}`;
+  await sql`update job_schedules set next_run_at = now() where name = 'account.delete'`;
+}

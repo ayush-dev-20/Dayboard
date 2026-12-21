@@ -23,6 +23,7 @@ import {
   Workflow,
   Bell,
   Gauge,
+  MonitorSmartphone,
 } from "lucide-react";
 import type { Command } from "./types";
 
@@ -160,6 +161,14 @@ export const NAVIGATE_COMMANDS: readonly Command[] = [
     keywords: ["password", "profile", "sign out"],
     group: "navigate",
     icon: UserRound,
+    run: { type: "href", href: "/settings/account" },
+  },
+  {
+    id: "settings-devices",
+    title: "Settings: Devices",
+    keywords: ["sessions", "sign out", "security", "export", "delete account"],
+    group: "navigate",
+    icon: MonitorSmartphone,
     run: { type: "href", href: "/settings/account" },
   },
   {
