@@ -52,7 +52,7 @@ jobs:
     environment: staging
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version-file: .nvmrc }
       - name: Deploy to staging
         uses: ./.github/actions/deploy
@@ -72,7 +72,7 @@ jobs:
     environment: production # configure required reviewers here: this is the promotion gate
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version-file: .nvmrc }
       - name: Remember the running version (for rollback)
         run: echo "Previous tag is recorded on the host in .previous-tag by the deploy action"
