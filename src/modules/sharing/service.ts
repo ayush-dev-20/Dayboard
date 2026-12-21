@@ -208,7 +208,8 @@ export async function inviteToShare(
     // The invitation stands and shows in the dialog; the owner can invite again.
     logger.warn("share invitation email failed", {
       invitationId: created.id,
-      error: error instanceof Error ? error.message : "unknown",
+      // The class only: a mail provider's message can quote the address it refused.
+      error: error instanceof Error ? error.name : "unknown",
     });
   }
   return {

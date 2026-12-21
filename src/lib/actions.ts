@@ -4,6 +4,8 @@ import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
 import { AppError, type ErrorCode, type FieldErrors } from "@/lib/errors";
 import { logger } from "@/lib/logger";
+import { withSpan } from "@/lib/observability/trace";
+import { supportCode } from "@/lib/observability/support-code";
 import { correlationIdFrom, withEventContext } from "@/modules/events/context";
 
 export type ActionError = { code: ErrorCode; message: string; fieldErrors?: FieldErrors };
@@ -27,20 +29,21 @@ export async function runAction<T>(
   feature: string,
   body: () => Promise<T>,
 ): Promise<ActionResult<T>> {
+  // One correlation id for the action, shared by its log lines and every event it writes (V3 feature 07 §6).
+  const requestId = (await headers().catch(() => null))?.get("x-request-id");
+  const correlationId = correlationIdFrom(requestId);
   try {
-    // One correlation id for the action, shared by its log lines and every event it writes (V3 feature 07 §6).
-    const requestId = (await headers().catch(() => null))?.get("x-request-id");
     return {
       ok: true,
       data: await withEventContext(
         {
-          correlationId: correlationIdFrom(requestId),
+          correlationId,
           actorId: null,
           source: "USER",
           depth: 0,
           causationId: null,
         },
-        body,
+        () => withSpan("action", { feature }, body),
       ),
     };
   } catch (error) {
@@ -65,11 +68,14 @@ export async function runAction<T>(
       };
     }
 
-    const requestId = (await headers().catch(() => null))?.get("x-request-id") ?? undefined;
-    logger.error("action failed", { feature, requestId, error });
+    // The catch runs outside the action's context, so name the id explicitly. The person gets a short reference.
+    logger.error("action failed", { feature, correlationId, requestId: correlationId, error });
     return {
       ok: false,
-      error: { code: "INTERNAL_ERROR", message: "Something went wrong on our side. Try again." },
+      error: {
+        code: "INTERNAL_ERROR",
+        message: `Something went wrong on our side. Try again. Reference ${supportCode(correlationId)}.`,
+      },
     };
   }
 }

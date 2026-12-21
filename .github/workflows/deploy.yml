@@ -1,0 +1,88 @@
+# Staged deployment (V3 feature 13 §6, docs/deployment.md): staging first, then production with the SAME image digest.
+# Order: migrate -> web -> worker -> collab -> smoke -> promote. It does nothing until the repository variable
+# DEPLOY_ENABLED is "true" and the environment secrets below exist, so merging this file changes nothing by itself.
+#
+# Per environment (staging, production) set as ENVIRONMENT secrets:
+#   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY   the Docker host (the stack in docker-compose.prod.yml lives in DEPLOY_DIR)
+# and as environment variables:
+#   DEPLOY_DIR (for example /srv/dayboard), APP_URL (for example https://staging.example.com)
+# Production should require reviewers in its environment settings: that is the "promote" gate.
+#
+# This workflow has not run against a real host. The first run will show what the host needs.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to deploy (for example sha-<40 hex characters>)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Which image
+    if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=sha-${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  staging:
+    name: Staging
+    needs: tag
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - name: Deploy to staging
+        uses: ./.github/actions/deploy
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          user: ${{ secrets.DEPLOY_USER }}
+          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
+          dir: ${{ vars.DEPLOY_DIR }}
+          tag: ${{ needs.tag.outputs.tag }}
+      - name: Smoke test staging
+        run: node scripts/smoke.mjs "${{ vars.APP_URL }}" --collab
+
+  production:
+    name: Production (same image)
+    needs: [tag, staging]
+    runs-on: ubuntu-latest
+    environment: production # configure required reviewers here: this is the promotion gate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - name: Remember the running version (for rollback)
+        run: echo "Previous tag is recorded on the host in .previous-tag by the deploy action"
+      - name: Deploy to production
+        uses: ./.github/actions/deploy
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          user: ${{ secrets.DEPLOY_USER }}
+          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
+          dir: ${{ vars.DEPLOY_DIR }}
+          tag: ${{ needs.tag.outputs.tag }}
+      - name: Smoke test production
+        run: node scripts/smoke.mjs "${{ vars.APP_URL }}" --collab

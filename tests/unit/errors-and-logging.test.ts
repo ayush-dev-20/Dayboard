@@ -91,11 +91,13 @@ describe("redact", () => {
     expect(out.list).toEqual([{ cookie: "[redacted]" }]);
   });
 
-  it("serialises errors without losing the message", () => {
+  it("serialises an error by class and stack, and leaves its message out (it can echo what a person wrote)", () => {
     const out = redact({ error: new Error("boom") }) as {
-      error: { message: string; name: string };
+      error: { message?: string; name: string; stack?: string };
     };
-    expect(out.error.message).toBe("boom");
     expect(out.error.name).toBe("Error");
+    expect(out.error.message).toBeUndefined();
+    expect(out.error.stack).toBeDefined();
+    expect(out.error.stack).not.toContain("boom");
   });
 });

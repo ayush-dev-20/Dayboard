@@ -2,6 +2,42 @@
 
 > **Build position: thirteenth V3 feature, started early** (V3 plan phase 10). Like V1 feature 06 and V2 feature 16, deployment and observability are not left to the end: the first slice (correlation ids, health, staging) should land with feature 05, because live collaboration is the first V3 piece that is hard to debug without them. Behaviour is in V3 technical spec §11 to §14 and the V3 DevOps spec. There is no product-spec section; the owner-facing part is a small operator page. Where this doc is more detailed, this doc wins for this feature.
 
+## 0. Reality check (2026-12-21)
+
+Checked against the code, the other V3 specs and every hand-off in `agent_docs/`. Resolutions are the builder's and vetoable.
+
+| Spec says | Codebase reality | Resolution |
+|---|---|---|
+| "Reuses V1 feature 06 and V2 feature 16 (Dockerfile, Compose, Caddy, CI/CD, backups, `docs/deployment.md`, `docs/runbook.md`)" | Only `Dockerfile`, a **local** `docker-compose.yml` (db, migrate, web, worker, collab) and `.github/workflows/jobs-tick.yml` exist. **No** `ci.yml`, Caddy file, production Compose, backup script, `docs/deployment.md` or `docs/runbook.md`; `agent_docs/` has no `production-devops_v1.md` (the README lists it as still planned). | ✅ This feature writes the minimum itself (ADR 0024): `docker-compose.prod.yml`, `deploy/Caddyfile`, `ci.yml`, a deploy workflow, Dependabot, a backup script, `docs/deployment.md`, `docs/runbook.md`. None of it can be run from the build machine (no Docker, registry or host), so the hand-off says exactly what was and was not exercised. |
+| "`prom-client` (Apache-2.0)" | npm marks `prom-client` deprecated: "replaced by `@prometheus-io/client`" (same upstream repo, Apache-2.0, same API). | ✅ Use `@prometheus-io/client`. |
+| "Correlation id ... created at the edge of every unit of work" | Already built for Server Actions (`runAction`), jobs (`jobs.correlation_id`), events, automation and agent runs, via `AsyncLocalStorage` in `modules/events/context.ts`. **Missing:** the logger does not print it; Route Handlers open no context; the proxy makes a v4 id (spec: v7); collab sessions have none; no support "Reference" code on errors. | ✅ Reuse that context. The logger reads it. Add `withRequest` for Route Handlers, a v7 id in the proxy, a derived support code, and a collab session id. |
+| "`/api/health` v2 ... readiness: ... worker heartbeat recent" | `/api/health` exists (db + informational worker). A worker heartbeat is **not** required today: Vercel runs in tick mode with no worker, and the image health check calls this URL. | ✅ Keep `/api/health` as liveness. Add `/api/health/ready`; the worker heartbeat counts only when the deployment is configured for one (`WORKER_REQUIRED=true`), otherwise it is reported but not required. |
+| "migrations at the expected version" | No source for "expected". The image already carries `drizzle/migrations/meta/_journal.json`. | ✅ Expected = number of journal entries; ready when the database has **at least** that many (an older image on a newer database stays ready, which is what an image-only rollback needs). |
+| "Metrics ... database query duration, pool wait, connection count" | `postgres.js` has no pool-wait hook; there is one connection pool per process. | ✅ Report a measured round-trip latency at scrape and the configured pool size; no per-query histogram. Listed under deviations. |
+| Metrics "collaboration: active connections, update latency ... rejected updates" at `/api/metrics` | Collab is a separate process; the web process cannot see its counters. The worker has no HTTP port either. | ✅ Collab serves its own `/metrics` (same token). Worker and queue numbers are derived from the database at scrape. |
+| "Operator page ... storage (bytes used against the limit)" | `attachments` sizes and `STORAGE_TOTAL_LIMIT_MB` exist (V2 feature 09). | ✅ Reuse them. |
+| "`ai_usage` ... This feature adds token counts where the provider returns them" | `ai_usage.input_tokens` and `output_tokens` already exist and `recordUsage` fills them. | ✅ Only the price table and aggregation are new; no migration. |
+| "agent daily limit (feature 09)", "per-minute and per-day limits" | Exist (`AI_LIMIT_PER_MINUTE/DAY`, `AGENT_DAILY_LIMIT`). | ✅ Add the optional monthly budget beside them in `checkLimits`. |
+| "Secret rotation ... support two values" | Only `TOKEN_ENCRYPTION_KEY_PREVIOUS` does. Collab, tick and (new) metrics secrets take one value. Better Auth's own secret is outside this feature. | ✅ `_PREVIOUS` twins for the four shared secrets. Better Auth's secret rotation is documented as a sign-everyone-out change. |
+| "`pnpm check:bundle`", "canvas bundle check", "collab build" in CI | `scripts/check-client-bundle.mjs`, `pnpm build:collab` exist. | ✅ Wired into `ci.yml`. |
+| "no `console.log` in app code (lint rule)" | Two raw console calls remain outside the logger. No lint rule. | ✅ Fix both; add `no-console` for `src/`. |
+| "Rate limiting on sign-in, invitations, comments, exports, agent runs, WebSocket token requests and the internal endpoints" | Sign-in/up/reset/magic-link are limited by Better Auth (database storage). AI and agent runs and exports have daily caps. **Not limited:** `/api/collab/token`, the internal collab endpoint, `/api/jobs/tick` and the new metrics endpoint (all secret-gated or authenticated, but unthrottled), comments. | ✅ A small in-memory window limiter on the token, tick and metrics endpoints (single-instance baseline, as the spec states). Comments and invitations are checked and reported in the hand-off rather than rebuilt. |
+| "static check that every table with `user_id` is only read through owner-scoped queries" | The data layer is split across `db/queries`, `modules/*` and `lib/*`, with no single query layer. | ✅ A static test over `src/` that finds every `.from(<table with user_id>)` and requires an owner filter or an allow-list entry with a reason. The allow-list is the honest list of exceptions. |
+| "Security headers and CSP reviewed" | `next.config.ts` sets no security headers. | ✅ Add the nonce-free set (ADR 0024). A strict `script-src` is deferred. |
+| "Backup and restore ... restore into a clean environment ... record RTO/RPO", "load tests in staging", "rollback rehearsal" | Needs a staging stack, a real backup and a host. None exist from here. | ✅ Scripts and a runbook with the steps and acceptance numbers are written; the results table says **not yet run**. Load tests are run locally against a production build, and labelled as local. |
+
+### What already exists that we reuse (do NOT rebuild)
+
+- **Correlation:** `currentEventContext`, `withEventContext`, `correlationIdFrom` (`modules/events/context.ts`); `runAction` (`lib/actions.ts`); the jobs runner (`lib/jobs/runner.ts`) and `jobs.correlation_id`; event, automation-run and agent-run `correlation_id` columns.
+- **Logging:** `src/lib/logger.ts` with its `redact`, used in about 80 places.
+- **Health and heartbeats:** `/api/health`, `workerStatus`, `worker_heartbeats`, `getQueueStats` (`lib/jobs/maintenance.ts`), `scripts/events-status.ts`, the collab service's `/health`.
+- **Runs and usage:** `ai_usage` (with tokens), `automation_runs`, `agent_runs`, `domain_events`/deliveries, `jobs`, `attachments`.
+- **Auth:** `requireUser`, `requireFreshSession`, `isSessionFresh`. **Secrets:** `sameSecret` (`lib/jobs/secret.ts`).
+- **Delivery:** the multi-stage `Dockerfile` (web, migrate, worker, collab in one image), local `docker-compose.yml`, `jobs-tick.yml`, `scripts/check-client-bundle.mjs`, `scripts/copy-excalidraw-assets.mjs`.
+- **UI:** `SettingsSection`/`SettingsRow`, the app's table and card styles for the operator page.
+
+**Dormant seams to keep:** `EventContext.depth`/`causationId` (automation hops), `jobs.correlation_id` (text, accepts any value), `worker_heartbeats.queues`, `COLLAB_INTERNAL_SECRET` as a header secret.
+
 ## 1. Scope
 
 - **Correlation ids** end to end: HTTP requests, jobs, automation runs, agent runs, domain events and collaboration sessions.
@@ -20,6 +56,8 @@ Packages (ADR 0024 first; licenses checked with `npm view` on 2026-10-13): `@ope
 Source spec sections: V3 technical spec §11 to §14, V3 DevOps spec §2 to §13, `../Agent.md` §10, project plan phase 10 and the V3 definition of done (engineering).
 
 ### Order of work
+
+(All three slices were built together in one session; the slice letters only describe what each part is for.)
 
 | Slice | Content | Visible result |
 |---|---|---|
@@ -163,18 +201,38 @@ Tested, not just configured (technical spec §14):
 
 ## 12. Definition of done
 
-- [ ] ADR 0024 written before building: OpenTelemetry and Prometheus-format metrics, no hosted observability dependency, the topology and scaling stance, staging isolation
-- [ ] Every request, job, run, event and collaboration session has a correlation id that shows in logs; no private content appears in logs, metrics or traces (tested)
-- [ ] Readiness, metrics, traces and the alert rules exist, with runbook links
-- [ ] The operator page works for allowed accounts only and shows no content
-- [ ] Staging is isolated and deploys every merge; production promotes the same image; rollback is rehearsed
-- [ ] Load tests, WebSocket reconnect, queue and failure-injection drills are recorded with results
-- [ ] A backup restore into a clean environment has been done and timed (RTO and RPO recorded)
-- [ ] CI blocks on audit, secret scan, image scan and lockfile drift, and produces an SBOM
-- [ ] AI cost is recorded per feature and person, with budget guardrails
-- [ ] `docs/infrastructure.md`, `docs/runbook.md`, `docs/costs.md` and `docs/observability/` are current
-- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass
-- [ ] `agent_docs/scale-reliability-and-observability_v3.md` written and indexed; an "As built" section here lists every deviation
+Honest status on 2026-12-21. A box is ticked only when it was verified; "(local)" means it ran on a development machine, not on staging.
+
+- [x] ADR 0024 written before building: OpenTelemetry and Prometheus-format metrics, no hosted observability dependency, the topology and scaling stance, staging isolation
+- [x] Every request, job, run, event and collaboration session has a correlation id that shows in logs; no private content appears in logs, metrics or traces (the log-leak integration test caught a real leak, now fixed; traces were tested only through the span helper, not against a real collector)
+- [x] Readiness, metrics, traces and the alert rules exist, with runbook links (a unit test checks every link and metric name)
+- [x] The operator page works for allowed accounts only and shows no content (integration and end-to-end tests)
+- [ ] Staging is isolated and deploys every merge; production promotes the same image; rollback is rehearsed. **The files exist (`deploy.yml`, `rollback.yml`, `docker-compose.prod.yml`, Caddyfile) but none of it has run: there is no staging host.**
+- [ ] Load tests, WebSocket reconnect, queue and failure-injection drills are recorded with results. **Local runs of the queue, WebSocket-load and HTTP-load drills are recorded in `docs/runbook.md`; reconnect against a deployed stack and failure injection have not been run.**
+- [ ] A backup restore into a clean environment has been done and timed (RTO and RPO recorded). **A local restore took 8 s for 14.7 MB; RTO and RPO for a real environment are not measured.**
+- [ ] CI blocks on audit, secret scan, image scan and lockfile drift, and produces an SBOM. **The workflow is written and its audit and lockfile checks pass locally; the Docker build, Trivy, gitleaks and SBOM steps have never run.**
+- [x] AI cost is recorded per feature and person, with budget guardrails (the price table is hand-entered and unverified)
+- [x] `docs/infrastructure.md`, `docs/runbook.md`, `docs/costs.md` and `docs/observability/` are current
+- [ ] `pnpm lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build` pass. See the hand-off for the last run of each; the full mobile and voice end-to-end projects were not re-run.
+- [x] `agent_docs/scale-reliability-and-observability_v3.md` written and indexed; an "As built" section here lists every deviation
+
+---
+
+## 12a. As built (deviations from this spec)
+
+- **No per-query database histogram and no pool-wait gauge.** The app keeps three connections per process; `dayboard_db_ping_seconds` (a trivial query at scrape time) stands in, and the database alert uses it.
+- **Collaboration has its own `/metrics`** (same token), scraped as a second job, because it is a separate process. The worker has no HTTP port, so its numbers (queues, runs, AI) are read from the database at scrape time and cached for 30 seconds.
+- **`@prometheus-io/client`, not `prom-client`** (deprecated). Label values are checked at runtime against an allow-list.
+- **The strict nonce-based Content Security Policy is deferred.** A conservative header set ships (`frame-ancestors`, `base-uri`, `object-src`, `form-action`, nosniff, frame, referrer and permissions policies). Next.js inline scripts need a nonce pipeline that would touch every page; that is its own piece of work.
+- **The owner-scope check is a ratchet, not a proof.** A static test lists every route and fails when a new route skips the session guard, and a baseline file records how many queries lack an owner filter so the count can only go down. It does not prove isolation; the integration tests for each feature do.
+- **Error messages are no longer logged outside development** (class, short code, status and stack frames only). The log-leak test found that the logger wrote messages and the sharing service wrote an email-failure message.
+- **`job.last_error` can still hold a handler's error text** in the database (not in logs, metrics or the operator page). Handlers must not put private content in an error message.
+- **The correlation "Reference"** shown in action errors is the last five characters of the request id (Crockford base32).
+- **`/api` now passes through the proxy** so API responses get a request id; the proxy only sets the id there and does not require a session.
+- **Dependency updates were required by the CI audit gate**: Next.js 16.3.8 to 16.4.6 (two critical remote-code-execution advisories and a Server Actions denial-of-service advisory, one reachable because the app uses `next/image`), zod 4.6.5 to 4.6.7, and pnpm overrides for five transitive packages.
+- **The load drill covers plain HTTP only.** Note save, comments and automation triggers are Server Actions or event-driven and are covered by the integration tests, the queue drill and the WebSocket drill. Signed-in pages need `--cookie`.
+- **The end-to-end "smoke against staging" with a log lookup of one request id** is the smoke script plus the manual steps in the runbook; it has only been run against a local build.
+- **No new database migration.** Production needs no migration for this feature.
 
 ---
 

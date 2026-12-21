@@ -1,3 +1,4 @@
+import { webMetrics } from "@/lib/observability/metrics";
 import type { ModelTier } from "../types";
 
 // Model fallback (V2 feature 11 follow-up). When the model a call asked for cannot answer right now
@@ -160,6 +161,11 @@ export async function firstThatWorks<T>(
       const next = order[i + 1];
       if (next === undefined || signal.aborted || !canFallBack(error)) throw error;
       book.note(model, error);
+      try {
+        webMetrics().aiFallbacks.inc({ feature: "any" });
+      } catch {
+        // Counting is never allowed to change what the call does.
+      }
       onFallback?.(model, next, error);
     }
   }

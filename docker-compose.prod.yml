@@ -1,0 +1,124 @@
+# Production on one host (V3 feature 13 §6, ADR 0024; steps in docs/deployment.md).
+#
+#   docker compose -f docker-compose.prod.yml --env-file production.env pull
+#   docker compose -f docker-compose.prod.yml --env-file production.env run --rm migrate
+#   docker compose -f docker-compose.prod.yml --env-file production.env up -d
+#
+# One image, several commands: web, migrate (one shot), worker, collab. PostgreSQL is NOT part of this file by default:
+# production uses a managed database (Neon, RDS, ...). To run PostgreSQL here too, add `--profile with-db` and the backup
+# service starts with it. Nothing here has been run on a real host yet; docs/runbook.md says what has and has not.
+#
+# production.env lives next to this file on the host (copy deploy/production.env.example). Required in it: DAYBOARD_IMAGE (ghcr.io/<owner>/dayboard), IMAGE_TAG (a git sha, never "latest"),
+# APP_DOMAIN, and the app's own variables (see deploy/production.env.example).
+
+name: dayboard
+
+x-app: &app
+  image: ${DAYBOARD_IMAGE:?Set DAYBOARD_IMAGE}:${IMAGE_TAG:?Set IMAGE_TAG to a git sha, not latest}
+  env_file: ${ENV_FILE:-production.env}
+  restart: unless-stopped
+  # Logs are one JSON object per line (src/lib/logger.ts); keep them bounded on the host.
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+      - collab
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["node", "migrate.mjs"]
+    healthcheck:
+      disable: true
+
+  web:
+    <<: *app
+    command: ["node", "server.js"]
+    expose: ["3000"]
+    healthcheck:
+      # Ready, not just alive: a web container that cannot reach its database must not receive traffic.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    # No published port: Caddy reaches it on the compose network. Monitoring scrapes web:3000/api/metrics from inside it.
+
+  worker:
+    <<: *app
+    command: ["node", "worker.mjs"]
+    healthcheck:
+      disable: true # the image's check calls the web server, which this container does not run
+    # Longer than the worker's 30 second drain, so a stop finishes running jobs instead of killing them.
+    stop_grace_period: 40s
+
+  collab:
+    <<: *app
+    command: ["node", "collab.mjs"]
+    expose: ["1234"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:1234/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    stop_grace_period: 15s
+
+  # Optional: PostgreSQL on this host. Prefer a managed database; if you run this one, the backup service below matters.
+  db:
+    profiles: ["with-db"]
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dayboard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-dayboard}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dayboard} -d ${POSTGRES_DB:-dayboard}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Daily logical backup (pg_dump, custom format) with retention, plus a metrics file for the backup-age alert. Point-in-time
+  # recovery needs WAL archiving, which this file does not set up: with a managed database use its own PITR. See runbook.
+  backup:
+    profiles: ["with-db"]
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-dayboard}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-dayboard}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./deploy/backup/backup.sh:/backup.sh:ro
+      - backups:/backups
+    entrypoint: ["/bin/sh", "-c", "while true; do /bin/sh /backup.sh || true; sleep 86400; done"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:
+  db-data:
+  backups:

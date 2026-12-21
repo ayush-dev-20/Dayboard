@@ -1,6 +1,7 @@
 import "server-only";
 import { env } from "@/lib/env";
 import { createLocalStorage, diskBlobStore, memoryBlobStore } from "./local";
+import { instrumentStorage } from "./instrument";
 import { createS3Storage } from "./s3";
 import type { StorageService } from "./types";
 
@@ -11,7 +12,8 @@ let cached: StorageService | null | undefined;
 
 export function getStorage(): StorageService | null {
   if (cached !== undefined) return cached;
-  cached = build();
+  const service = build();
+  cached = service ? instrumentStorage(service) : null;
   return cached;
 }
 

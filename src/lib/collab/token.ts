@@ -26,14 +26,19 @@ export function signCollabToken(
 /** The claims, or null for anything wrong: a bad shape, signature, expiry, or a token for another note. */
 export function verifyCollabToken(
   token: string,
-  secret: string,
+  secret: string | readonly string[],
   options: { noteId?: string; now?: number } = {},
 ): CollabClaims | null {
   const [payload, signature, extra] = token.split(".");
   if (!payload || !signature || extra !== undefined) return null;
-  const expected = Buffer.from(sign(payload, secret));
+  // During a secret rotation both the current and the previous secret are tried (V3 feature 13 §9).
   const given = Buffer.from(signature);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  let signed = false;
+  for (const candidate of typeof secret === "string" ? [secret] : secret) {
+    const expected = Buffer.from(sign(payload, candidate));
+    if (expected.length === given.length && timingSafeEqual(expected, given)) signed = true;
+  }
+  if (!signed) return null;
   let claims: CollabClaims;
   try {
     claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as CollabClaims;

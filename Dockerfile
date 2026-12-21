@@ -27,11 +27,13 @@ RUN pnpm build && pnpm build:migrate && pnpm build:worker && pnpm build:collab
 
 FROM node:${NODE_VERSION}-alpine AS runtime
 ARG APP_VERSION=dev
+ARG GIT_SHA=unknown
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
-    APP_VERSION=${APP_VERSION}
+    APP_VERSION=${APP_VERSION} \
+    GIT_SHA=${GIT_SHA}
 WORKDIR /app
 
 RUN addgroup -S app && adduser -S app -G app
@@ -50,6 +52,8 @@ COPY --from=builder --chown=app:app /app/drizzle/migrations ./drizzle/migrations
 USER app
 EXPOSE 3000
 
+# Liveness only: the process answers. Rollouts use /api/health/ready (V3 feature 13), which also checks the database,
+# the migrations and the other services.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
 

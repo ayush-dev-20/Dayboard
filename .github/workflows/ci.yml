@@ -1,0 +1,186 @@
+# Continuous integration (V3 feature 13 §8, ADR 0024). Order matters: cheap and decisive checks first, the slow browser
+# suite last. Every step that can block a merge does: audit, secret scan, lockfile, lint, types, tests, bundle check,
+# image scan. On main, the same image that passed is pushed, tagged with the commit (never "latest" for rollback).
+#
+# This file has not run on GitHub yet (it was written where no runner exists); expect to fix a step or two on first use.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # A throwaway database for the tests below. Never a real one.
+  PGUSER: dayboard
+  PGPASSWORD: dayboard
+  PGHOST: localhost
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  verify:
+    name: Lockfile, audit, lint, types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: dayboard, POSTGRES_PASSWORD: dayboard, POSTGRES_DB: dayboard_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dayboard" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgres://dayboard:dayboard@localhost:5432/dayboard_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # the version comes from "packageManager" in package.json
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Lockfile hygiene
+        run: node scripts/ci/check-lockfile.mjs
+      - name: Dependency audit (high and critical, dated allow-list)
+        run: node scripts/ci/audit-check.mjs
+
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm theme:check
+      - run: pnpm test
+      - name: Migrate the test database
+        run: pnpm db:migrate
+        env: { DATABASE_URL: "postgres://dayboard:dayboard@localhost:5432/dayboard_test" }
+      - run: pnpm test:integration
+      - name: Build (web, migration runner, worker, collab)
+        run: pnpm build && pnpm build:migrate && pnpm build:worker && pnpm build:collab
+        env:
+          # A production build needs no real secrets; the env module uses placeholders during the build phase.
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: No secrets in the browser bundle
+        run: pnpm check:bundle
+      - name: The canvas library is loaded on demand, from our own origin
+        run: |
+          test -d public/excalidraw || (echo "public/excalidraw is missing from the build" && exit 1)
+          if grep -rIl --include='*.js' -e 'esm.sh' -e 'unpkg.com' -e 'cdn.jsdelivr.net' .next/static 2>/dev/null | head -1 | grep -q .; then
+            echo "the client bundle references a third-party CDN"; exit 1
+          fi
+
+  e2e:
+    name: Browser tests (built stack)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: dayboard, POSTGRES_PASSWORD: dayboard, POSTGRES_DB: dayboard_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dayboard" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      CI: "true"
+      E2E_DATABASE_URL: postgres://dayboard:dayboard@localhost:5432/dayboard_test
+      DATABASE_URL: postgres://dayboard:dayboard@localhost:5432/dayboard_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+
+  image:
+    name: Image build, scan, SBOM
+    needs: [verify, secrets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # The commit is the tag rollbacks use. A moving "latest" is deliberately not produced.
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=ref,event=tag
+      - name: Build (not pushed yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: dayboard:ci
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan the image (high and critical with a fix available block the build)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: dayboard:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          vuln-type: os,library
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: dayboard:ci
+          format: cyclonedx-json
+          output-file: dayboard-sbom.cdx.json
+          artifact-name: dayboard-sbom.cdx.json
+      - name: Log in to the registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push (main only), after every check above
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha

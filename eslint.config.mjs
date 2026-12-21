@@ -10,6 +10,12 @@ const eslintConfig = defineConfig([
     files: ["e2e/**"],
     rules: { "react-hooks/rules-of-hooks": "off" },
   },
+  {
+    // App code logs through `src/lib/logger.ts` (V3 feature 13 §3): one shape, redacted, with the correlation id.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/logger.ts"],
+    rules: { "no-console": "error" },
+  },
   globalIgnores([
     ".next/**",
     ".next-*/**",

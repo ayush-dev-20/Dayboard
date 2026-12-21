@@ -1,6 +1,8 @@
 import { env } from "@/lib/env";
-import { logger } from "@/lib/logger";
+import { logger, setLogComponent } from "@/lib/logger";
 import { createCollabServer } from "./service";
+
+setLogComponent("collab");
 
 // The collaboration process (V3 feature 05 §3). Bundled to dist/collab.mjs and run from the same image as the web app:
 // `node collab.mjs`. In development: `pnpm collab`.
@@ -14,6 +16,10 @@ const service = createCollabServer({
   port: env.COLLAB_PORT,
   tokenSecret: env.COLLAB_TOKEN_SECRET,
   internalSecret: env.COLLAB_INTERNAL_SECRET,
+  tokenSecretPrevious: env.COLLAB_TOKEN_SECRET_PREVIOUS,
+  internalSecretPrevious: env.COLLAB_INTERNAL_SECRET_PREVIOUS,
+  metricsToken: env.METRICS_TOKEN,
+  metricsTokenPrevious: env.METRICS_TOKEN_PREVIOUS,
 });
 
 let stopping = false;

@@ -1,0 +1,51 @@
+# Caddy in front of the app (V3 feature 13 §6, docs/deployment.md). It terminates TLS, forwards to the web app and the
+# collaboration service, adds the request id and HSTS, and keeps the internal endpoints off the internet.
+#
+#   {$APP_DOMAIN}   the public name, for example dayboard.example.com (DNS must point at this host)
+#
+# Collaboration WebSockets live under /collab on the same name, so one certificate and one origin cover everything.
+# Set COLLAB_URL=wss://<APP_DOMAIN>/collab for the web app.
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# The metrics endpoint is for the monitoring system on the private network only. It also needs its token; this is the
+	# second lock. Scrape the web container directly (web:3000/api/metrics) instead of through here.
+	@metrics path /api/metrics
+	respond @metrics "Not found" 404
+
+	# The collaboration service's own endpoints are internal: health, metrics and the app-to-service recheck.
+	@collabInternal path /collab/metrics* /collab/health* /collab/internal*
+	respond @collabInternal "Not found" 404
+
+	handle_path /collab* {
+		reverse_proxy collab:1234 {
+			header_up X-Request-Id {http.request.uuid}
+			# WebSockets stay open for hours; do not cut them with an idle timeout.
+			transport http {
+				read_timeout 0
+				write_timeout 0
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000 {
+			# A UUID per request. The app keeps it when it is valid and puts it on every log line (correlation id).
+			header_up X-Request-Id {http.request.uuid}
+			health_uri /api/health/ready
+			health_interval 15s
+			health_timeout 5s
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

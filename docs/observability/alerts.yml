@@ -1,0 +1,110 @@
+# Dayboard alert rules (V3 feature 13 §4). Prometheus rule format; load it with `rule_files:` in prometheus.yml.
+# Every rule links to its section in docs/runbook.md. Where alerts are delivered (email, chat) is the operator's choice.
+# Metric names are checked against the code by tests/unit/observability-docs.test.ts.
+groups:
+  - name: dayboard
+    rules:
+      - alert: DayboardHighErrorRate
+        expr: |
+          sum(rate(dayboard_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(dayboard_http_requests_total[5m])), 1) > 0.02
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: More than 2% of requests are failing
+          runbook_url: docs/runbook.md#alert-high-error-rate
+
+      - alert: DayboardDatabaseSlow
+        # The app keeps no connection-wait gauge; the round trip of one trivial query at scrape time stands in for it.
+        expr: dayboard_db_ping_seconds > 0.5
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: The database takes more than 500 ms to answer a trivial query
+          runbook_url: docs/runbook.md#alert-database-slow
+
+      - alert: DayboardJobBacklog
+        expr: dayboard_job_oldest_pending_seconds > 300
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: A due background job has waited more than 5 minutes
+          runbook_url: docs/runbook.md#alert-job-or-event-backlog
+
+      - alert: DayboardEventBacklog
+        expr: dayboard_event_oldest_pending_seconds > 300
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: A domain event delivery has waited more than 5 minutes
+          runbook_url: docs/runbook.md#alert-job-or-event-backlog
+
+      - alert: DayboardWorkerMissing
+        # -1 means no worker has ever reported (a fresh install); that is not an outage by itself.
+        expr: dayboard_worker_heartbeat_age_seconds > 120
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: No worker has reported for more than 2 minutes
+          runbook_url: docs/runbook.md#alert-worker-missing
+
+      - alert: DayboardCollabDown
+        # Scrape the collaboration service's own /metrics (job "dayboard-collab").
+        expr: up{job="dayboard-collab"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: The collaboration service cannot be scraped
+          runbook_url: docs/runbook.md#alert-collaboration-service
+
+      - alert: DayboardCollabSavesLagging
+        expr: dayboard_collab_oldest_unsaved_seconds > 30
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: Live edits have waited more than 30 seconds to be saved to the note
+          runbook_url: docs/runbook.md#alert-collaboration-service
+
+      - alert: DayboardCollabSaveErrors
+        expr: increase(dayboard_collab_store_errors_total[10m]) > 0
+        for: 0m
+        labels: { severity: page }
+        annotations:
+          summary: The collaboration service failed to save a document
+          runbook_url: docs/runbook.md#alert-collaboration-service
+
+      - alert: DayboardStorageFailures
+        expr: |
+          sum(rate(dayboard_storage_operations_total{outcome="error"}[10m])) > 0.05
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: File storage operations are failing
+          runbook_url: docs/runbook.md#alert-storage-failures
+
+      - alert: DayboardAutomationsDisabledBySystem
+        expr: sum(dayboard_automations_disabled{reason=~"RATE_CAP|REPEATED_FAILURE"}) > 5
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: Several automations were switched off by the rate cap or repeated failures
+          runbook_url: docs/runbook.md#alert-automations-disabled
+
+      - alert: DayboardAiErrors
+        expr: |
+          sum(rate(dayboard_ai_calls_total{status="PROVIDER_ERROR"}[10m]))
+            / clamp_min(sum(rate(dayboard_ai_calls_total{status!="RATE_LIMITED"}[10m])), 0.001) > 0.2
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: More than 20% of AI calls are failing (a fallback model may be in use)
+          runbook_url: docs/runbook.md#alert-ai-provider-errors
+
+      - alert: DayboardBackupOld
+        # Written by deploy/backup/backup.sh for the node exporter's textfile collector.
+        expr: time() - dayboard_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: The last successful backup is more than 26 hours old
+          runbook_url: docs/runbook.md#alert-backup-old

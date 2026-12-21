@@ -1,3 +1,5 @@
+import { supportCode } from "@/lib/observability/support-code";
+
 export const ERROR_CODES = [
   "UNAUTHENTICATED",
   "UNAUTHORIZED",
@@ -81,6 +83,8 @@ export type ErrorBody = {
     message: string;
     fieldErrors?: FieldErrors;
     requestId?: string;
+    /** A short code for support, taken from the request id. Only on server errors. */
+    reference?: string;
     /** Only on RATE_LIMITED: how long until the same request can work. */
     retryAfterSeconds?: number;
   };
@@ -98,7 +102,14 @@ export function toErrorBody(error: unknown, requestId?: string): ErrorBody {
       },
     };
   }
-  return { error: { code: "INTERNAL_ERROR", message: DEFAULT_MESSAGE.INTERNAL_ERROR, requestId } };
+  return {
+    error: {
+      code: "INTERNAL_ERROR",
+      message: DEFAULT_MESSAGE.INTERNAL_ERROR,
+      requestId,
+      reference: requestId ? supportCode(requestId) : undefined,
+    },
+  };
 }
 
 export function toErrorResponse(error: unknown, requestId?: string): Response {

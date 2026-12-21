@@ -1,0 +1,22 @@
+# Secret scanning (V3 feature 13 §8). The default rules plus a short, reasoned allow-list of files that hold FAKE values on
+# purpose (test fixtures, local development defaults, documentation). A real secret in any other file fails the build.
+title = "Dayboard"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake values used by tests, local development and documentation"
+paths = [
+  '''pnpm-lock\.yaml''',
+  '''\.env\.example''',
+  '''deploy/production\.env\.example''',
+  '''docker-compose\.yml''',            # dev-only defaults (database password "dayboard", dev collab secrets)
+  '''playwright\.config\.ts''',        # fixed e2e-only secrets
+  '''vitest\.integration\.config\.ts''',
+  '''e2e/.*''',
+  '''tests/.*''',
+  '''docs/.*''',
+  '''specs/.*''',
+  '''agent_docs/.*''',
+]

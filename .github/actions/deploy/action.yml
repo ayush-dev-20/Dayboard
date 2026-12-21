@@ -1,0 +1,44 @@
+name: Deploy the stack to a host
+description: >
+  Pulls the image tag on a Docker host over SSH, runs the migration step, then restarts web, worker and collab in that
+  order. Records the previous tag so a rollback is one command (docs/runbook.md, "Roll back").
+inputs:
+  host: { description: Host name, required: true }
+  user: { description: SSH user, required: true }
+  ssh-key: { description: Private key, required: true }
+  dir: { description: Directory on the host holding docker-compose.prod.yml and production.env, required: true }
+  tag: { description: Image tag, required: true }
+runs:
+  using: composite
+  steps:
+    - name: Prepare SSH
+      shell: bash
+      env:
+        KEY: ${{ inputs.ssh-key }}
+        HOST: ${{ inputs.host }}
+      run: |
+        install -m 700 -d ~/.ssh
+        printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+        ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
+    - name: Roll the stack
+      shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        USER_NAME: ${{ inputs.user }}
+        DIR: ${{ inputs.dir }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        ssh -i ~/.ssh/deploy_key "$USER_NAME@$HOST" bash -s -- "$DIR" "$TAG" <<'REMOTE'
+        set -euo pipefail
+        cd "$1"; NEW="$2"
+        compose() { docker compose -f docker-compose.prod.yml --env-file production.env "$@"; }
+        # Remember what runs now, so a rollback knows where to go.
+        grep -E '^IMAGE_TAG=' production.env | cut -d= -f2 > .previous-tag || true
+        sed -i.bak -E "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW/" production.env
+        compose pull web worker collab migrate
+        compose run --rm migrate          # migrations only add (expand-only), so the old image keeps working if this is rolled back
+        compose up -d web;    compose ps web
+        compose up -d worker
+        compose up -d collab
+        compose up -d caddy
+        REMOTE

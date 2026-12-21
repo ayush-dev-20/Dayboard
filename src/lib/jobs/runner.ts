@@ -1,3 +1,4 @@
+import { withSpan } from "@/lib/observability/trace";
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -102,7 +103,10 @@ export async function runClaimed(
         depth: 0,
         causationId: null,
       },
-      () => handler.run(context, parsed.data),
+      () =>
+        withSpan("job.run", { job_type: job.type, queue: job.queue }, () =>
+          handler.run(context, parsed.data),
+        ),
     );
     const kept = await finish(workerId, job, {
       status: "SUCCEEDED",

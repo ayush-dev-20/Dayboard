@@ -1,10 +1,13 @@
 import "server-only";
-import { and, count, eq, gte, ne } from "drizzle-orm";
+import { and, count, eq, gte, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { aiUsage } from "@/db/schema";
 import { env } from "@/lib/env";
 import { localDay } from "@/lib/dates/today";
 import { AppError } from "@/lib/errors";
+import { webMetrics } from "@/lib/observability/metrics";
+import { evaluateBudget, isHeavyFeature, monthStart } from "./budget";
+import { estimateCostUsd } from "./pricing";
 import { evaluateLimits, rateLimitMessage, type Limits } from "./limits";
 import type { AIFeature, TokenUsage } from "./types";
 
@@ -44,8 +47,31 @@ export type UsageRecord = {
   tokens?: TokenUsage;
 };
 
+/** The in-process numbers for one call (V3 feature 13 §3). Labels are the feature and how it ended, never a person. */
+function countCall(record: UsageRecord): void {
+  try {
+    const m = webMetrics();
+    m.aiCalls.inc({ feature: record.feature, status: record.status });
+    if (record.latencyMs)
+      m.aiDuration.observe({ feature: record.feature }, record.latencyMs / 1000);
+    if (record.tokens?.inputTokens)
+      m.aiTokens.inc({ feature: record.feature, direction: "input" }, record.tokens.inputTokens);
+    if (record.tokens?.outputTokens)
+      m.aiTokens.inc({ feature: record.feature, direction: "output" }, record.tokens.outputTokens);
+    const cost = estimateCostUsd(
+      record.model,
+      record.tokens?.inputTokens,
+      record.tokens?.outputTokens,
+    );
+    if (cost) m.aiCostUsd.inc({ feature: record.feature }, cost);
+  } catch {
+    // A metric must never cost anyone an AI answer.
+  }
+}
+
 /** Never stores a prompt or an answer: only what ran and how it ended. */
 export async function recordUsage(record: UsageRecord): Promise<void> {
+  countCall(record);
   await db.insert(aiUsage).values({
     userId: record.userId,
     feature: record.feature,
@@ -84,6 +110,8 @@ export async function checkLimits(
       .where(and(eq(aiUsage.userId, userId), counted, gte(aiUsage.createdAt, start))),
   ]);
 
+  await enforceMonthlyBudget(userId, info, now);
+
   const check = evaluateLimits({
     recentAttempts: recent.map((r) => r.at),
     dayCount: day[0]?.n ?? 0,
@@ -97,4 +125,43 @@ export async function checkLimits(
   throw new AppError("RATE_LIMITED", rateLimitMessage(check), {
     retryAfterSeconds: check.retryAfterSeconds,
   });
+}
+
+/** What this person's AI use has cost so far this month, estimated from the price table. */
+export async function monthlySpendUsd(userId: string, now: Date = new Date()): Promise<number> {
+  const rows = await db
+    .select({
+      model: aiUsage.model,
+      input: sql<number>`coalesce(sum(${aiUsage.inputTokens}), 0)::float`,
+      output: sql<number>`coalesce(sum(${aiUsage.outputTokens}), 0)::float`,
+    })
+    .from(aiUsage)
+    .where(
+      and(
+        eq(aiUsage.userId, userId),
+        ne(aiUsage.status, "RATE_LIMITED"),
+        gte(aiUsage.createdAt, monthStart(now)),
+      ),
+    )
+    .groupBy(aiUsage.model);
+  return rows.reduce((sum, r) => sum + (estimateCostUsd(r.model, r.input, r.output) ?? 0), 0);
+}
+
+/** Pauses the heavy features once the optional monthly budget is used (V3 feature 13 §10). A no-op when no budget is set. */
+async function enforceMonthlyBudget(
+  userId: string,
+  info: { feature: AIFeature; provider: string; model: string; promptVersion: string },
+  now: Date,
+): Promise<void> {
+  const budgetUsd = env.AI_MONTHLY_BUDGET_PER_USER;
+  if (budgetUsd === undefined || !isHeavyFeature(info.feature)) return;
+  const verdict = evaluateBudget({
+    feature: info.feature,
+    spentUsd: await monthlySpendUsd(userId, now),
+    budgetUsd,
+    now,
+  });
+  if (verdict.ok) return;
+  await recordUsage({ userId, status: "RATE_LIMITED", ...info });
+  throw new AppError("AI_DISABLED", verdict.message);
 }

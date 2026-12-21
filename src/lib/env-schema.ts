@@ -141,6 +141,28 @@ const rawSchema = z.object({
   COLLAB_TOKEN_SECRET: optionalString,
   COLLAB_INTERNAL_SECRET: optionalString,
   COLLAB_INTERNAL_URL: optionalString,
+  // Secret rotation (V3 feature 13 §9): during a rotation the old value goes here and is still accepted for checking, while
+  // new tokens are signed with the current one. Remove it once every service has the new value.
+  COLLAB_TOKEN_SECRET_PREVIOUS: optionalString,
+  COLLAB_INTERNAL_SECRET_PREVIOUS: optionalString,
+  JOBS_TICK_SECRET_PREVIOUS: optionalString,
+  // Scrape token for GET /api/metrics. Unset means the endpoint answers 404 for everyone.
+  METRICS_TOKEN: z.preprocess(
+    blankToUndefined,
+    z.string().min(32, "must be at least 32 characters (openssl rand -base64 32)").optional(),
+  ),
+  METRICS_TOKEN_PREVIOUS: optionalString,
+  // The operator page (V3 feature 13 §5): a comma list of emails. Empty means nobody can open /admin.
+  ADMIN_EMAILS: optionalString,
+  // `true` makes a recent worker heartbeat part of readiness. Leave false on hosts that run jobs by tick (Vercel).
+  WORKER_REQUIRED: z.preprocess(blankToUndefined, z.enum(["true", "false"]).default("false")),
+  // Optional soft budget per person per calendar month, in US dollars. Over it, the heavy AI features stop until next month.
+  AI_MONTHLY_BUDGET_PER_USER: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().positive().optional(),
+  ),
+  // Shown on the operator page and in metrics. Set by the build (`--build-arg GIT_SHA`).
+  GIT_SHA: optionalString,
   COLLAB_PORT: z.preprocess(
     blankToUndefined,
     z.coerce.number().int().min(1).max(65535).default(1234),
@@ -250,6 +272,17 @@ export function parseEnv(
       problems.push("COLLAB_INTERNAL_SECRET: required (32+ characters) when COLLAB_URL is set");
   }
 
+  for (const name of [
+    "COLLAB_TOKEN_SECRET_PREVIOUS",
+    "COLLAB_INTERNAL_SECRET_PREVIOUS",
+    "JOBS_TICK_SECRET_PREVIOUS",
+    "METRICS_TOKEN_PREVIOUS",
+  ] as const) {
+    const value = v[name];
+    if (value !== undefined && value.length < 32)
+      problems.push(`${name}: must be at least 32 characters`);
+  }
+
   // Calendar: the key must be 32 bytes of base64, and a real provider needs every Google value.
   const decodesTo32 = (value: string | undefined) =>
     value === undefined || Buffer.from(value, "base64").length === 32;
@@ -345,6 +378,12 @@ export function parseEnv(
     collabEnabled:
       v.SHARING_ENABLED === "true" &&
       Boolean(v.COLLAB_URL && v.COLLAB_TOKEN_SECRET && v.COLLAB_INTERNAL_SECRET),
+    adminEmails: (v.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+    workerRequired: v.WORKER_REQUIRED === "true",
+    metricsEnabled: Boolean(v.METRICS_TOKEN),
     collabInternalUrl: v.COLLAB_INTERNAL_URL ?? `http://127.0.0.1:${v.COLLAB_PORT}`,
     storageQuotaBytes: v.STORAGE_QUOTA_MB * 1024 * 1024,
     storageTotalLimitBytes: v.STORAGE_TOTAL_LIMIT_MB * 1024 * 1024,

@@ -32,6 +32,7 @@ export class ConsoleEmailSender implements EmailSender {
 
     if (this.options.printLinks) {
       // Development only, so a developer can click the link without a mail provider.
+      // eslint-disable-next-line no-console -- development only: prints the link so it can be clicked
       console.log(
         `\n--- email (not sent) ---\nto:      ${message.to}\nsubject: ${message.subject}\nlink:    ${message.link}\n------------------------\n`,
       );

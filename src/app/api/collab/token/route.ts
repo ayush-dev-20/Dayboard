@@ -3,12 +3,17 @@ import { handle } from "@/lib/api-route";
 import { signCollabToken } from "@/lib/collab/token";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { createLimiter } from "@/lib/observability/rate-limit";
+import { webMetrics } from "@/lib/observability/metrics";
 import { requireUser } from "@/lib/session";
 import { can, resolveAccess } from "@/modules/permissions/access";
 import { noteEditorIds } from "@/modules/permissions/editors";
 import { idSchema } from "@/lib/validations/tasks";
 
 export const dynamic = "force-dynamic";
+
+// An editor asks once per open note and again about once a minute; 120 a minute per person is far above that.
+const limiter = createLimiter({ max: 120, windowMs: 60_000 });
 
 const bodySchema = z.strictObject({ noteId: idSchema });
 
@@ -18,6 +23,11 @@ const bodySchema = z.strictObject({ noteId: idSchema });
 export async function POST(request: Request) {
   return handle("collab.token", async () => {
     const user = await requireUser();
+    const hit = limiter.hit(user.id);
+    if (!hit.ok) {
+      webMetrics().rateLimited.inc({ route_group: "collab" });
+      throw new AppError("RATE_LIMITED", undefined, { retryAfterSeconds: hit.retryAfterSeconds });
+    }
     if (!env.collabEnabled || !env.COLLAB_TOKEN_SECRET || !env.COLLAB_URL)
       throw new AppError("NOT_FOUND");
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));

@@ -1,10 +1,12 @@
 import { hostname } from "node:os";
 import { env } from "@/lib/env";
 import { uuidv7 } from "@/lib/ids";
-import { logger } from "@/lib/logger";
+import { logger, setLogComponent } from "@/lib/logger";
 import { ensureBuiltinHandlers } from "@/lib/jobs/builtin";
 import { createWorker } from "@/lib/jobs/worker-loop";
 import type { QueueName } from "@/lib/jobs/types";
+
+setLogComponent("worker");
 
 // The worker process (V2 feature 08 §3). Bundled to dist/worker.mjs and run from the same image as the web app:
 // `node worker.mjs`. In development: `pnpm worker`.

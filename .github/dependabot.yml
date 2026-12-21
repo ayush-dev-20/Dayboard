@@ -1,0 +1,19 @@
+# Weekly dependency update pull requests (V3 feature 13 §8). Each one runs the whole CI, including the audit and the image scan.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      # Tiptap, Hocuspocus and Better Auth are pinned on purpose and move together.
+      editor:
+        patterns: ["@tiptap/*", "@hocuspocus/*", "yjs", "y-protocols"]
+      opentelemetry:
+        patterns: ["@opentelemetry/*", "@vercel/otel"]
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }

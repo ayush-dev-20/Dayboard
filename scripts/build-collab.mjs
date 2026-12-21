@@ -30,13 +30,14 @@ const stubActions = {
   },
 };
 
+// COLLAB_ENTRY and COLLAB_OUT let the load drill (scripts/drills/ws-load.ts) bundle itself the same way.
 await build({
-  entryPoints: ["src/collab/server.ts"],
+  entryPoints: [process.env.COLLAB_ENTRY ?? "src/collab/server.ts"],
   bundle: true,
   platform: "node",
   format: "esm",
   target: "node24",
-  outfile: "dist/collab.mjs",
+  outfile: process.env.COLLAB_OUT ?? "dist/collab.mjs",
   logLevel: "warning",
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",

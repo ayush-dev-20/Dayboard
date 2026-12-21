@@ -38,7 +38,12 @@
     "events:status": "tsx --conditions=react-server scripts/events-status.ts",
     "events:retry": "tsx --conditions=react-server scripts/events-retry.ts",
     "mcp": "node scripts/mcp-stdio.mjs",
-    "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --format=esm --target=node24 --conditions=react-server --outfile=dist/worker.mjs --log-level=warning \"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
+    "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --format=esm --target=node24 --conditions=react-server --outfile=dist/worker.mjs --log-level=warning \"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "drill:queue": "tsx --conditions=react-server scripts/drills/queue.ts",
+    "drill:ws": "COLLAB_ENTRY=scripts/drills/ws-load.ts COLLAB_OUT=dist/ws-load.mjs node scripts/build-collab.mjs && node dist/ws-load.mjs",
+    "drill:load": "node scripts/drills/load.mjs",
+    "drill:smoke": "node scripts/smoke.mjs",
+    "audit:check": "node scripts/ci/audit-check.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,json,css,md}": "prettier --write",
@@ -60,6 +65,8 @@
     "@fontsource-variable/inter": "^5.3.0",
     "@hocuspocus/provider": "4.8.0",
     "@hocuspocus/server": "4.8.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@prometheus-io/client": "^0.16.1",
     "@tiptap/core": "3.31.4",
     "@tiptap/extension-bubble-menu": "3.31.4",
     "@tiptap/extension-collaboration": "3.31.4",
@@ -73,6 +80,7 @@
     "@tiptap/starter-kit": "3.31.4",
     "@tiptap/suggestion": "3.31.4",
     "@tiptap/y-tiptap": "3.3.0",
+    "@vercel/otel": "^2.3.0",
     "ai": "^7.0.127",
     "better-auth": "1.7.7",
     "class-variance-authority": "0.7.1",
@@ -85,7 +93,7 @@
     "frimousse": "0.4.0",
     "lucide-react": "1.49.0",
     "motion": "14.0.0",
-    "next": "16.3.8",
+    "next": "16.4.6",
     "next-themes": "0.4.6",
     "postgres": "3.4.9",
     "radix-ui": "1.6.7",
@@ -99,7 +107,7 @@
     "web-push": "^3.6.7",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33",
-    "zod": "4.6.5"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
@@ -110,6 +118,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@types/web-push": "^3.6.4",
+    "autocannon": "^9.0.0",
     "drizzle-kit": "0.31.11",
     "emojibase-data": "17.0.0",
     "esbuild": "0.28.2",
@@ -124,6 +133,18 @@
     "tailwindcss": "4.3.3",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
+    "vite": "8.3.8",
     "vitest": "5.0.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "nanoid@<3.3.18": "3.3.20",
+      "nanoid@>=4 <5.1.16": "5.1.16",
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.2",
+      "lodash-es@<4.18.0": "4.18.1",
+      "dompurify@<3.5.0": "3.5.2",
+      "undici@>=7.0.0 <7.30.1": "7.30.5",
+      "undici@>=8.0.0 <8.12.2": "8.14.1"
+    }
   }
 }

@@ -102,6 +102,9 @@ export default defineConfig({
         // Sharing (V3 feature 04) is staged behind a flag; tests exercise it.
         SHARING_ENABLED: "true",
         MCP_ENABLED: "true",
+        // Operations (V3 feature 13): one account may open /admin, and the metrics endpoint has a token.
+        ADMIN_EMAILS: "operator-e2e@example.com",
+        METRICS_TOKEN: "e2e-metrics-token-0123456789abcdefghij",
         // Real-time collaboration (V3 feature 05): the service below, on its own port.
         COLLAB_URL: `ws://localhost:${COLLAB_PORT}`,
         COLLAB_TOKEN_SECRET: COLLAB_TOKEN_SECRET,

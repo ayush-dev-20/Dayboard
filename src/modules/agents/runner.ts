@@ -1,3 +1,4 @@
+import { withSpan } from "@/lib/observability/trace";
 import "server-only";
 import { and, eq, lt, or } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -194,7 +195,9 @@ export async function runAgentRun(
     toolCalls += 1;
     const step = await startStep(runId, tool.kind === "stage" ? "STAGE" : "TOOL", tool.name);
     try {
-      const outcome = await tool.execute(ctx, parsed.data);
+      const outcome = await withSpan("agent.tool", { tool: tool.name }, () =>
+        tool.execute(ctx, parsed.data),
+      );
       const operations = outcome.operations ?? [];
       if (operations.length > 0) {
         if (staged.length + operations.length > MAX_PLAN_OPERATIONS) {

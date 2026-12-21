@@ -1,0 +1,55 @@
+# Roll back the image only (V3 feature 13 §7 drill 5). Migrations are expand-only, so the previous image runs against the
+# newer database. No migration runs here. Choose the environment and the tag to return to (the deploy action leaves the
+# previous one in .previous-tag on the host). Like deploy.yml, it has not run against a real host.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: staging or production
+        required: true
+        type: choice
+        options: [staging, production]
+      tag:
+        description: Image tag to return to (sha-...)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - name: Prepare SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
+      - name: Return to the tag (no migration)
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+          DIR: ${{ vars.DEPLOY_DIR }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$USER_NAME@$HOST" bash -s -- "$DIR" "$TAG" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"; NEW="$2"
+          compose() { docker compose -f docker-compose.prod.yml --env-file production.env "$@"; }
+          grep -E '^IMAGE_TAG=' production.env | cut -d= -f2 > .previous-tag || true
+          sed -i.bak -E "s/^IMAGE_TAG=.*/IMAGE_TAG=$NEW/" production.env
+          compose pull web worker collab
+          compose up -d web worker collab
+          REMOTE
+      - name: Smoke test
+        run: node scripts/smoke.mjs "${{ vars.APP_URL }}" --collab
