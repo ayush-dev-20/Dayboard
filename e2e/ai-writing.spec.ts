@@ -6,9 +6,14 @@ import {
   fillAiMinute,
   focusTaskOf,
   findUser,
+  insertCanvas,
   insertNote,
   insertNoteDoc,
+  insertSticky,
   insertTask,
+  insertTodo,
+  stickyByTitle,
+  todoByTitle,
   noteByTitle,
   setAiEnabled,
   taskByTitle,
@@ -536,6 +541,51 @@ test.describe("failures, limits, stopping and switching AI off", () => {
     await expect(page.getByText(/Try again in \d+ seconds?/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
     await expect(editor(page)).toHaveText("Do not touch.");
+  });
+
+  test("offers todos and sticky notes beside tasks, labelled, with Focus on tasks only", async ({
+    page,
+  }) => {
+    test.slow();
+    const { user } = await newUser(page);
+    await insertTask(user.id, { title: "Send the invoice", dueDate: today(-3) });
+    await insertTodo(user.id, { title: "Buy stamps", dueDate: today(-1) });
+    const board = await insertCanvas(user.id, { title: "Launch board" });
+    await insertSticky(user.id, board, { title: "Call the printer", dueDate: today(-1) });
+
+    await page.goto("/today");
+    await page.getByRole("button", { name: "Plan my day" }).click();
+    const dialog = planDialog(page);
+    const rows = dialog.getByRole("list", { name: "Proposed plan" }).getByRole("listitem");
+    await expect(rows).toHaveCount(3, { timeout: 20_000 });
+    await expect(rows.nth(0)).toContainText("Send the invoice");
+    await expect(rows.nth(1)).toContainText("Buy stamps");
+    await expect(rows.nth(1)).toContainText("Todo");
+    await expect(rows.nth(2)).toContainText("Call the printer");
+    await expect(rows.nth(2)).toContainText("Sticky note · Launch board");
+
+    // Only a task can be today's Focus.
+    await expect(dialog.getByRole("radio", { name: "Focus on Send the invoice" })).toBeChecked();
+    await expect(dialog.getByRole("radio", { name: "Focus on Buy stamps" })).toHaveCount(0);
+    await expect(dialog.getByRole("radio", { name: "Focus on Call the printer" })).toHaveCount(0);
+
+    // Mixed kinds are "items", not "tasks".
+    await dialog.getByRole("button", { name: "Plan 3 items" }).click();
+    await expect(page.getByText("Planned 3 items. Focus: Send the invoice")).toBeVisible();
+    await expect
+      .poll(async () => (await todoByTitle(user.id, "Buy stamps"))[0]!.due_date)
+      .toBe(today());
+    expect((await stickyByTitle(user.id, "Call the printer"))!.due_date).toBe(today());
+    expect((await taskByTitle(user.id, "Send the invoice"))[0]!.due_date).toBe(today());
+
+    // Undo puts all three dates back.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect
+      .poll(async () => (await todoByTitle(user.id, "Buy stamps"))[0]!.due_date)
+      .toBe(today(-1));
+    await expect
+      .poll(async () => (await stickyByTitle(user.id, "Call the printer"))!.due_date)
+      .toBe(today(-1));
   });
 
   test("Plan my day: a failure shows Retry and changes nothing", async ({ page }) => {

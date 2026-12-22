@@ -11,7 +11,7 @@ import type { ColorToken } from "@/lib/colors";
 // Every read is scoped to the signed-in person, and a note on a canvas in Trash or archived is not returned in Today.
 
 /** A sticky that is on a canvas the person can see. */
-const onLiveCanvas = sql`exists (select 1 from canvases c where c.id = "tasks"."sticky_canvas_id" and c.user_id = "tasks"."user_id" and c.deleted_at is null and c.archived_at is null)`;
+export const onLiveCanvas = sql`exists (select 1 from canvases c where c.id = "tasks"."sticky_canvas_id" and c.user_id = "tasks"."user_id" and c.deleted_at is null and c.archived_at is null)`;
 
 const OPEN = ["INBOX", "PLANNED", "IN_PROGRESS", "WAITING"] as const;
 

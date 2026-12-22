@@ -574,7 +574,13 @@
   flex: 1;
   min-width: 0;
 }
-.rich-text .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div {
+/* A sub-checklist sits inside its parent's content, indented by one box and its gap. */
+.rich-text .ProseMirror ul[data-type="taskList"] li > div > ul[data-type="taskList"] {
+  margin-top: 0.25em;
+  padding-left: 1.625rem;
+}
+/* Only the item's own text is struck through when it is done, never the sub-items under it. */
+.rich-text .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div > p {
   color: var(--muted-foreground);
   text-decoration: line-through;
 }

@@ -121,6 +121,12 @@ function input(over: Partial<FactsInput> = {}): FactsInput {
     postponed: [],
     inboxCaptured: 0,
     inboxProcessed: 0,
+    journalDays: [],
+    stickyCreated: 0,
+    stickyCompletedTotal: 0,
+    stickyRecent: [],
+    stickyOpenTotal: 0,
+    stickyOpen: [],
     ...over,
   };
 }
@@ -298,6 +304,106 @@ describe("the facts of a week", () => {
       new Map(),
     );
     expect(JSON.stringify(facts)).not.toMatch(/body|content/i);
+  });
+});
+
+describe("the journal and sticky notes in the facts", () => {
+  it("lists the days written and keeps only ids and dates, never text", () => {
+    const facts = computeFacts(
+      input({
+        journalDays: [
+          { id: "j1", date: "2026-10-12" },
+          { id: "j2", date: "2026-10-15" },
+        ],
+      }),
+      new Map(),
+    );
+    expect(facts.journal).toEqual({
+      entries: 2,
+      days: [
+        { id: "j1", date: "2026-10-12" },
+        { id: "j2", date: "2026-10-15" },
+      ],
+    });
+    expect(Object.keys(facts.journal!.days[0]!).sort()).toEqual(["date", "id"]);
+  });
+
+  it("counts sticky notes apart from tasks, capped at eight titles with the true totals", () => {
+    const recent = Array.from({ length: 11 }, (_, i) => ({
+      id: `s${i}`,
+      title: `Sticky ${i}`,
+      completedAt: new Date(`2026-10-1${i % 8}T10:00:00Z`),
+    }));
+    const facts = computeFacts(
+      input({
+        completedTaskCount: 2,
+        stickyCreated: 4,
+        stickyCompletedTotal: 11,
+        stickyRecent: recent,
+        stickyOpenTotal: 1,
+        stickyOpen: [{ id: "o1", title: "Open one", dueDate: "2026-10-16" }],
+      }),
+      new Map(),
+    );
+    expect(facts.completed.tasks).toBe(2);
+    expect(facts.stickies).toMatchObject({ created: 4, completed: 11 });
+    expect(facts.stickies!.recent).toHaveLength(8);
+    expect(facts.stickies!.open).toEqual({
+      count: 1,
+      items: [{ id: "o1", title: "Open one", dueDate: "2026-10-16" }],
+    });
+  });
+
+  it("a quiet week with no journal and no sticky notes is still a valid, empty fact", () => {
+    const facts = computeFacts(input(), new Map());
+    expect(facts.journal).toEqual({ entries: 0, days: [] });
+    expect(facts.stickies).toMatchObject({ created: 0, completed: 0, recent: [] });
+  });
+
+  it("lets a suggestion rest on a journal day or a sticky note, and drops one that does not exist", () => {
+    const base = computeFacts(
+      input({
+        journalDays: [{ id: T1, date: "2026-10-12" }],
+        stickyRecent: [{ id: T2, title: "Printer", completedAt: new Date("2026-10-13T10:00:00Z") }],
+        stickyCompletedTotal: 1,
+      }),
+      new Map(),
+    );
+    const out = validateSuggestions(
+      raw({
+        focusAreas: [
+          {
+            title: "Keep writing",
+            why: "You wrote on Monday.",
+            basedOn: [
+              { fact: "journal", ids: [T1] },
+              { fact: "stickies", ids: [T2, "00000000-0000-4000-8000-000000000000"] },
+            ],
+          },
+        ],
+      }),
+      base,
+      TODAY,
+    )!;
+    expect(out.focusAreas[0]!.basedOn).toEqual([
+      { fact: "journal", ids: [T1] },
+      { fact: "stickies", ids: [T2] },
+    ]);
+  });
+
+  it("a review made before these facts existed has nothing to point at", () => {
+    const old = computeFacts(input({ journalDays: [{ id: T1, date: "2026-10-12" }] }), new Map());
+    delete old.journal;
+    delete old.stickies;
+    const out = validateSuggestions(
+      raw({
+        summary: "Fine.",
+        focusAreas: [{ title: "Write more", why: "x", basedOn: [{ fact: "journal", ids: [T1] }] }],
+      }),
+      old,
+      TODAY,
+    );
+    expect(out?.focusAreas ?? []).toEqual([]);
   });
 });
 

@@ -27,6 +27,8 @@ export const TASK_QUERY_CLASSES: Record<string, TaskQueryClass> = {
   "src/db/queries/today.ts:findFocusCandidates": "plain",
   // The weekly review, overdue summary and carry-forward.
   "src/lib/review/load.ts:loadFactsInput": "plain",
+  // The review reports sticky notes as a fact of their own.
+  "src/lib/review/load.ts:loadStickyFacts": "includes",
   "src/lib/review/service.ts:applyCarryForward": "plain",
   "src/lib/review/service.ts:undoCarryForward": "plain",
   "src/lib/notifications/deliver.ts:overdueCounts": "plain",
@@ -36,6 +38,8 @@ export const TASK_QUERY_CLASSES: Record<string, TaskQueryClass> = {
   "src/db/queries/ai.ts:loadDailyStats": "plain",
   "src/db/queries/ai.ts:loadContextItems": "plain",
   "src/db/queries/ai.ts:loadPlanCandidates": "plain",
+  // Plan my day offers sticky notes on purpose, from their own query.
+  "src/db/queries/ai.ts:loadPlanStickies": "includes",
   "src/db/queries/assistant.ts:readItem": "plain",
   "src/db/queries/assistant.ts:listTasksFor": "plain",
   "src/db/queries/assistant.ts:describeItems": "plain",

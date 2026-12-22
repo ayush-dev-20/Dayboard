@@ -27,6 +27,11 @@ export function knownIds(facts: ReviewFacts): Record<FactKey, Set<string>> {
     calendar: new Set(),
     postponements: new Set(facts.postponements.items.map((p) => p.taskId)),
     inbox: new Set(),
+    journal: new Set((facts.journal?.days ?? []).map((d) => d.id)),
+    stickies: new Set([
+      ...(facts.stickies?.recent ?? []).map((t) => t.id),
+      ...(facts.stickies?.open.items ?? []).map((t) => t.id),
+    ]),
   };
 }
 
@@ -34,6 +39,9 @@ export function knownIds(facts: ReviewFacts): Record<FactKey, Set<string>> {
 function hasFact(facts: ReviewFacts, key: FactKey): boolean {
   if (key === "calendar") return facts.calendar !== null;
   if (key === "postponements") return facts.postponements.enough;
+  // A review made before the journal and sticky notes were added has nothing to point at.
+  if (key === "journal") return facts.journal !== undefined;
+  if (key === "stickies") return facts.stickies !== undefined;
   return true;
 }
 

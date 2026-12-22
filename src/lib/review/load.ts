@@ -12,7 +12,8 @@ import {
 } from "@/db/schema";
 import { busyWindows } from "@/lib/calendar/planning";
 import { getStatus } from "@/lib/calendar/store";
-import { plainNotes } from "@/db/queries/note-filters";
+import { journalEntries, plainNotes } from "@/db/queries/note-filters";
+import { onLiveCanvas } from "@/db/queries/stickies";
 import { plainTasks } from "@/db/queries/task-filters";
 import { addDays } from "@/lib/dates/calendar";
 import { getUserToday, type DayPrefs } from "@/lib/dates/today";
@@ -96,6 +97,93 @@ async function calendarBusy(userId: string, from: Date, to: Date, timeZone: stri
   return busyWindows(userId, from, to, timeZone);
 }
 
+/**
+ * The journal's part of a week (V3 feature 02): the days that have an entry with writing in it, dated inside the week.
+ * An entry made empty by opening the day without typing is not counted. Only the id and the date are read, never the
+ * text; the check for "has writing" runs inside the database.
+ */
+export async function loadJournalDays(
+  userId: string,
+  week: Week,
+): Promise<{ id: string; date: string }[]> {
+  const rows = await db
+    .select({ id: notes.id, date: notes.journalDate })
+    .from(notes)
+    .where(
+      and(
+        eq(notes.userId, userId),
+        journalEntries,
+        isNull(notes.deletedAt),
+        gte(notes.journalDate, week.start),
+        lte(notes.journalDate, week.end),
+        sql`char_length(btrim(${notes.contentText})) > 0`,
+      ),
+    )
+    .orderBy(notes.journalDate);
+  return rows.map((r) => ({ id: r.id, date: r.date! }));
+}
+
+/**
+ * The sticky notes' part of a week (V3 feature 01 §13): made, completed and still open, on drawings the person can
+ * see (one in Trash or archived does not count). Kept apart from the ordinary tasks, which leave sticky notes out.
+ */
+export async function loadStickyFacts(userId: string, week: Week, from: Date, to: Date) {
+  // Every statement below starts with the owner filter; these are the conditions they share.
+  const stickies = and(eq(tasks.kind, "STICKY"), isNull(tasks.deletedAt), onLiveCanvas);
+  const done = and(
+    stickies,
+    eq(tasks.status, "DONE"),
+    gte(tasks.completedAt, from),
+    lt(tasks.completedAt, to),
+  );
+  const open = and(
+    stickies,
+    isNull(tasks.archivedAt),
+    inArray(tasks.status, [...OPEN_STATUSES]),
+    sql`(${tasks.status} = 'IN_PROGRESS' or ${tasks.dueDate} <= ${week.end})`,
+  );
+  const [[created], [completed], recent, [openCount], openItems] = await Promise.all([
+    db
+      .select({ n: count() })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          stickies,
+          gte(tasks.createdAt, from),
+          lt(tasks.createdAt, to),
+        ),
+      ),
+    db
+      .select({ n: count() })
+      .from(tasks)
+      .where(and(eq(tasks.userId, userId), done)),
+    db
+      .select({ id: tasks.id, title: tasks.title, at: tasks.completedAt })
+      .from(tasks)
+      .where(and(eq(tasks.userId, userId), done))
+      .orderBy(desc(tasks.completedAt))
+      .limit(LIMITS.stickyTitles),
+    db
+      .select({ n: count() })
+      .from(tasks)
+      .where(and(eq(tasks.userId, userId), open)),
+    db
+      .select({ id: tasks.id, title: tasks.title, dueDate: tasks.dueDate })
+      .from(tasks)
+      .where(and(eq(tasks.userId, userId), open))
+      .orderBy(sql`${tasks.dueDate} asc nulls last`, tasks.createdAt)
+      .limit(LIMITS.stickyTitles),
+  ]);
+  return {
+    created: created?.n ?? 0,
+    completed: completed?.n ?? 0,
+    recent: recent.map((r) => ({ id: r.id, title: r.title, completedAt: r.at! })),
+    openCount: openCount?.n ?? 0,
+    open: openItems,
+  };
+}
+
 export async function loadFactsInput(
   userId: string,
   week: Week,
@@ -126,6 +214,8 @@ export async function loadFactsInput(
     inboxMade,
     inboxConverted,
     inboxArchived,
+    journalDays,
+    stickyFacts,
   ] = await Promise.all([
     db
       .select({ id: tasks.projectId, n: count() })
@@ -321,6 +411,8 @@ export async function loadFactsInput(
           lt(inboxItems.updatedAt, to),
         ),
       ),
+    loadJournalDays(userId, week),
+    loadStickyFacts(userId, week, from, to),
   ]);
 
   // Titles of the postponed tasks (a deleted task is not worth mentioning).
@@ -400,6 +492,12 @@ export async function loadFactsInput(
       .map((m) => ({ taskId: m.taskId, title: titleOf.get(m.taskId)!, count: m.n })),
     inboxCaptured: inboxMade[0]?.n ?? 0,
     inboxProcessed: (inboxConverted[0]?.n ?? 0) + (inboxArchived[0]?.n ?? 0),
+    journalDays,
+    stickyCreated: stickyFacts.created,
+    stickyCompletedTotal: stickyFacts.completed,
+    stickyRecent: stickyFacts.recent,
+    stickyOpenTotal: stickyFacts.openCount,
+    stickyOpen: stickyFacts.open,
   };
   return { input, names };
 }
@@ -416,4 +514,10 @@ export async function buildFacts(
 
 /** Whether the week had anything in it: a quiet week with nothing done and nothing written is not reviewed. */
 export const weekHadActivity = (facts: ReviewFacts): boolean =>
-  facts.completed.tasks + facts.completed.todos + facts.notes.created > 0;
+  facts.completed.tasks +
+    facts.completed.todos +
+    facts.notes.created +
+    (facts.journal?.entries ?? 0) +
+    (facts.stickies?.created ?? 0) +
+    (facts.stickies?.completed ?? 0) >
+  0;

@@ -1,11 +1,13 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { createCanvas } from "@/actions/canvases";
 import { createNote } from "@/actions/notes";
+import { createTodo, updateTodo } from "@/actions/todos";
 import { createTask } from "@/actions/tasks";
 import { setFocus } from "@/actions/today";
 import { updateTask } from "@/actions/tasks";
 import { db } from "@/db/client";
-import { aiUsage, userPreferences } from "@/db/schema";
+import { aiUsage, tasks, userPreferences } from "@/db/schema";
 import { addDays } from "@/lib/dates/calendar";
 import { getUserToday } from "@/lib/dates/today";
 import type { StreamEvent } from "@/lib/ai/types";
@@ -334,8 +336,63 @@ describe("Plan my day", () => {
     expect(rows[0]).toMatchObject({
       feature: "PLAN_DAY",
       status: "SUCCESS",
-      promptVersion: "PLAN_DAY_V2",
+      promptVersion: "PLAN_DAY_V3",
     });
+  });
+
+  it("offers the person's todos and sticky notes too, labelled by kind, and never someone else's", async () => {
+    const person = await createTestUser("plan-kinds");
+    const other = await createTestUser("plan-kinds-other");
+    as(other);
+    ok(await createTodo({ title: "Their todo", dueDate: day(-2) }));
+    const theirCanvas = ok(await createCanvas({ title: "Theirs" }));
+    await db.insert(tasks).values({
+      userId: other.id,
+      title: "Their sticky",
+      kind: "STICKY",
+      stickyCanvasId: theirCanvas.id,
+      status: "PLANNED",
+      dueDate: day(-1),
+      sortOrder: 1,
+    });
+
+    as(person);
+    // Two tasks leave room in the mock's five.
+    ok(await createTask({ title: "A late task", dueDate: day(-5) }));
+    ok(await createTask({ title: "Task due today", dueDate: today() }));
+    const todo = ok(await createTodo({ title: "Buy stamps", dueDate: day(-1) }));
+    const canvas = ok(await createCanvas({ title: "Launch board" }));
+    const [sticky] = await db
+      .insert(tasks)
+      .values({
+        userId: person.id,
+        title: "Call the printer",
+        kind: "STICKY",
+        stickyCanvasId: canvas.id,
+        status: "PLANNED",
+        dueDate: day(-1),
+        sortOrder: 1,
+      })
+      .returning();
+
+    const list = await events(await post(planDay, {}));
+    const proposals = list.flatMap((e) => (e.type === "proposal" ? [e.item] : []));
+    expect(proposals.map((p) => [p.kind, p.title])).toEqual([
+      ["task", "A late task"],
+      ["task", "Task due today"],
+      ["todo", "Buy stamps"],
+      ["sticky", "Call the printer"],
+    ]);
+    expect(proposals[2]).toMatchObject({ taskId: todo.id, dueDate: day(-1), canvas: null });
+    expect(proposals[3]).toMatchObject({ taskId: sticky!.id, canvas: "Launch board" });
+    expect(JSON.stringify(list)).not.toContain("Their");
+
+    // Applying uses the existing actions: a todo's date moves with its own action, a sticky note with the task one.
+    ok(await updateTodo({ id: todo.id, dueDate: today() }));
+    ok(await updateTask({ id: sticky!.id, dueDate: today() }));
+    expect((await db.select().from(tasks).where(eq(tasks.id, sticky!.id)))[0]?.dueDate).toBe(
+      today(),
+    );
   });
 
   it("applies with the existing actions: dates and Focus set, someone else's task refused, Undo restores", async () => {

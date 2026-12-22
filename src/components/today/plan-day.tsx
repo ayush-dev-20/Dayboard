@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { updateTask } from "@/actions/tasks";
+import { updateTodo } from "@/actions/todos";
 import { setFocus } from "@/actions/today";
 import { AiFailureNotice, AiLabel, StreamCaret } from "@/components/ai/ai-ui";
 import { useAIEvents } from "@/components/ai/use-ai";
@@ -34,13 +35,23 @@ function reduce(data: Data, event: StreamEvent): Data {
   return data;
 }
 
-const plural = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
+/** "3 tasks" when every row is a task (the usual case), otherwise "3 items": a todo or a sticky note is not a task. */
+const plural = (n: number, noun: "task" | "item" = "task") => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+const KIND_LABEL = { task: null, todo: "Todo", sticky: "Sticky note" } as const;
+
+/** Changes an item's due date, whatever it is: a todo has its own action, a task and a sticky note share one. */
+function setDue(item: Pick<PlanProposal, "kind" | "taskId">, dueDate: string | null) {
+  return item.kind === "todo"
+    ? updateTodo({ id: item.taskId, dueDate })
+    : updateTask({ id: item.taskId, dueDate });
+}
 
 /**
  * Plan my day (feature 08 §6). A button on Today that opens a dialog streaming a shortlist of the
- * person's own tasks. Nothing changes until "Plan N tasks": then each ticked task that isn't due
- * today is moved to today, and the chosen Focus is set. Undo puts both back. It is a shortlist, not
- * a schedule: no times are set.
+ * person's own tasks, todos and sticky notes. Nothing changes until "Plan N tasks": then each ticked
+ * item that isn't due today is moved to today, and the chosen Focus is set (a task only: Focus is
+ * always a task). Undo puts both back. It is a shortlist, not a schedule: no times are set.
  */
 export function PlanDay({ focusId }: { focusId: string | null }) {
   const { aiEnabled } = useWorkspace();
@@ -115,7 +126,10 @@ function PlanBody({ state, focusId, onRetry, onClose }: BodyProps) {
   const items = data.items;
   const chosen = items.filter((i) => !skipped.has(i.taskId));
   // The first proposal is the default Focus; if that row is unticked, the next ticked one is.
-  const focus = chosen.find((i) => i.taskId === picked) ?? chosen[0] ?? null;
+  // Only a task can be the Focus, so a todo or a sticky note at the top does not take it.
+  const tasksChosen = chosen.filter((i) => i.kind === "task");
+  const focus = tasksChosen.find((i) => i.taskId === picked) ?? tasksChosen[0] ?? null;
+  const noun = chosen.every((i) => i.kind === "task") ? "task" : "item";
   const empty = state.status === "complete" && items.length === 0;
   const failedEmpty = state.status === "failed" && items.length === 0;
 
@@ -133,12 +147,12 @@ function PlanBody({ state, focusId, onRetry, onClose }: BodyProps) {
     if (applying || chosen.length === 0 || generating) return;
     setApplying(true);
 
-    const moved: { id: string; previous: string | null }[] = [];
+    const moved: { item: PlanProposal; previous: string | null }[] = [];
     let failed = 0;
     for (const item of chosen) {
       if (item.dueDate === today) continue;
-      const result = await updateTask({ id: item.taskId, dueDate: today });
-      if (result.ok) moved.push({ id: item.taskId, previous: item.dueDate });
+      const result = await setDue(item, today);
+      if (result.ok) moved.push({ item, previous: item.dueDate });
       else failed += 1;
     }
     let focusSet = false;
@@ -149,24 +163,27 @@ function PlanBody({ state, focusId, onRetry, onClose }: BodyProps) {
     onClose();
 
     if (failed > 0) {
-      toast.error(`${plural(failed)} couldn’t be updated.`);
+      toast.error(`${plural(failed, noun)} couldn’t be updated.`);
     }
     if (moved.length === 0 && !focusSet) return;
-    toast(`Planned ${plural(chosen.length)}.${focus && focusSet ? ` Focus: ${focus.title}` : ""}`, {
-      duration: 8000,
-      action: {
-        label: "Undo",
-        onClick: async () => {
-          let undoFailed = 0;
-          for (const m of moved) {
-            if (!(await updateTask({ id: m.id, dueDate: m.previous })).ok) undoFailed += 1;
-          }
-          if (focusSet && !(await setFocus({ taskId: focusId })).ok) undoFailed += 1;
-          router.refresh();
-          if (undoFailed > 0) toast.error("Couldn’t undo all of that. Check Today.");
+    toast(
+      `Planned ${plural(chosen.length, noun)}.${focus && focusSet ? ` Focus: ${focus.title}` : ""}`,
+      {
+        duration: 8000,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            let undoFailed = 0;
+            for (const m of moved) {
+              if (!(await setDue(m.item, m.previous)).ok) undoFailed += 1;
+            }
+            if (focusSet && !(await setFocus({ taskId: focusId })).ok) undoFailed += 1;
+            router.refresh();
+            if (undoFailed > 0) toast.error("Couldn’t undo all of that. Check Today.");
+          },
         },
       },
-    });
+    );
   }
 
   return (
@@ -211,6 +228,7 @@ function PlanBody({ state, focusId, onRetry, onClose }: BodyProps) {
                       checked={on}
                       onCheckedChange={(checked) => toggle(item.taskId, checked)}
                       label={`Plan ${item.title}`}
+                      shape={item.kind === "todo" ? "round" : "square"}
                     />
                     <div className="min-w-0 flex-1 pt-2">
                       <p className="type-body-md">
@@ -227,21 +245,29 @@ function PlanBody({ state, focusId, onRetry, onClose }: BodyProps) {
                             nowMs={nowMs}
                           />
                         ) : null}
+                        {KIND_LABEL[item.kind] ? (
+                          <span className="type-label-caps">
+                            {KIND_LABEL[item.kind]}
+                            {item.kind === "sticky" && item.canvas ? ` · ${item.canvas}` : ""}
+                          </span>
+                        ) : null}
                         {item.reason}
                       </p>
                     </div>
-                    <label className="ml-12 flex min-h-11 cursor-pointer items-center gap-2 type-body-sm sm:ml-0 md:min-h-9">
-                      <input
-                        type="radio"
-                        name={`${group}-focus`}
-                        aria-label={`Focus on ${item.title}`}
-                        checked={focus?.taskId === item.taskId}
-                        disabled={!on}
-                        onChange={() => setPicked(item.taskId)}
-                        className="size-4 accent-primary"
-                      />
-                      Focus
-                    </label>
+                    {item.kind === "task" ? (
+                      <label className="ml-12 flex min-h-11 cursor-pointer items-center gap-2 type-body-sm sm:ml-0 md:min-h-9">
+                        <input
+                          type="radio"
+                          name={`${group}-focus`}
+                          aria-label={`Focus on ${item.title}`}
+                          checked={focus?.taskId === item.taskId}
+                          disabled={!on}
+                          onChange={() => setPicked(item.taskId)}
+                          className="size-4 accent-primary"
+                        />
+                        Focus
+                      </label>
+                    ) : null}
                   </motion.li>
                 );
               })}
@@ -274,7 +300,7 @@ function PlanBody({ state, focusId, onRetry, onClose }: BodyProps) {
         {empty || failedEmpty ? null : (
           <Button type="submit" disabled={applying || generating || chosen.length === 0}>
             <Check strokeWidth={1.5} aria-hidden />
-            {chosen.length === 0 ? "Plan tasks" : `Plan ${plural(chosen.length)}`}
+            {chosen.length === 0 ? "Plan tasks" : `Plan ${plural(chosen.length, noun)}`}
           </Button>
         )}
       </DialogFooter>

@@ -18,6 +18,8 @@ export const NOTE_QUERY_CLASSES: Record<string, NoteQueryClass> = {
   "src/db/queries/note-tree.ts:getOutline": "plain",
   "src/db/queries/onboarding.ts:checklistCounts": "plain",
   "src/lib/review/load.ts:loadFactsInput": "plain",
+  // The review lists the journal days of the week on purpose.
+  "src/lib/review/load.ts:loadJournalDays": "includes",
   // Fed by `listNotes`: Today's "Recently updated notes" and a project page's notes.
   "src/db/queries/today.ts:getTodayData": "plain",
   "src/db/queries/projects.ts:getProjectDetail": "plain",

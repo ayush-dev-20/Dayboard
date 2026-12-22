@@ -323,7 +323,7 @@ export function FormatToolbar({
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
       inList: e.isActive("bulletList") || e.isActive("orderedList") || e.isActive("taskList"),
-      canIndent: e.can().sinkListItem("listItem"),
+      canIndent: e.can().sinkListItem("listItem") || e.can().sinkListItem("taskItem"),
       canOutdent: e.can().liftListItem("listItem") || e.can().liftListItem("taskItem"),
     }),
   });
@@ -409,7 +409,11 @@ export function FormatToolbar({
           <ToolButton
             label="Indent"
             disabled={!state.canIndent}
-            onClick={() => editor.chain().focus().sinkListItem("listItem").run()}
+            onClick={() =>
+              editor.can().sinkListItem("taskItem")
+                ? editor.chain().focus().sinkListItem("taskItem").run()
+                : editor.chain().focus().sinkListItem("listItem").run()
+            }
           >
             <IndentIncrease className={icon} strokeWidth={1.5} aria-hidden />
           </ToolButton>

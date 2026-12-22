@@ -16,9 +16,11 @@
 
 V1 had paragraphs, headings, lists, quotes and code only. The product spec §18–19 asks for the blocks people expect from a notes app, in task descriptions too, without changing how notes are saved: the document is still one JSON value, the text copy is still built on the server.
 
+**Update 2026-12-22 (ADR 0025):** checklists now nest. Tab and Shift+Tab (and the toolbar Indent and Outdent) work on a checkbox, `TaskItem` runs with `nested: true`, a checklist counts toward the six-level limit (editor guard and `sanitizeDoc`), and the CSS indents a sub-checklist and strikes only the done item's own text. The first item of a list cannot be indented (nothing above it).
+
 ## What was deferred
 
-- Images, files, bookmark cards (feature 09), sub-notes and note links (07), clipboard behaviour (02), nested checklists, column layouts, colours (out of scope in the feature doc).
+- Images, files, bookmark cards (feature 09), sub-notes and note links (07), clipboard behaviour (02), column layouts, colours (out of scope in the feature doc).
 - Table drag handles on the row/column edges: replaced by the table toolbar (a floating bar needs fewer pointer targets and works with a keyboard and on touch).
 - No visual baselines (`e2e/visual.spec.ts`) for the new blocks. Docker was not run.
 

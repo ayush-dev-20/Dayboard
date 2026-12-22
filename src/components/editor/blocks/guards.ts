@@ -27,7 +27,10 @@ export function findLimitViolation(doc: PMNode): string | null {
   if (message) return message;
 
   const listDepth = (node: PMNode, depth: number): boolean => {
-    const isList = node.type.name === "bulletList" || node.type.name === "orderedList";
+    const isList =
+      node.type.name === "bulletList" ||
+      node.type.name === "orderedList" ||
+      node.type.name === "taskList";
     const next = isList ? depth + 1 : depth;
     if (next > LIST_MAX_DEPTH) return true;
     let tooDeep = false;

@@ -366,7 +366,7 @@ function sanitizeNode(raw: unknown, ctx: Context): TiptapNode {
 
   if (LEAF_TYPES.has(type)) return node;
 
-  const isList = type === "bulletList" || type === "orderedList";
+  const isList = type === "bulletList" || type === "orderedList" || type === "taskList";
   const listDepth = isList ? ctx.listDepth + 1 : ctx.listDepth;
   if (listDepth > LIST_MAX_DEPTH) throw new EditorDocError(MESSAGES.listDepth);
 

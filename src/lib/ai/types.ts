@@ -54,8 +54,15 @@ export type GenerateLength = (typeof GENERATE_LENGTHS)[number];
 export const EDIT_MODES = ["IMPROVE", "SHORTEN", "FIX_GRAMMAR", "CONTINUE", "CUSTOM"] as const;
 export type EditMode = (typeof EDIT_MODES)[number];
 
-/** One task in a streamed day plan. Everything but `reason` comes from our own data, not the model. */
+/** What a day-plan row is: an ordinary task, a todo, or a sticky note (which is a task that lives on a drawing). */
+export type PlanItemKind = "task" | "todo" | "sticky";
+
+/**
+ * One item in a streamed day plan. Everything but `reason` comes from our own data, not the model. `taskId` is the id of
+ * the item whatever its kind (ids never collide); the name stays so the stream keeps its shape.
+ */
 export type PlanProposal = {
+  kind: PlanItemKind;
   taskId: string;
   title: string;
   emoji: string | null;
@@ -63,6 +70,8 @@ export type PlanProposal = {
   dueDate: string | null;
   priority: "NONE" | "LOW" | "MEDIUM" | "HIGH";
   project: string | null;
+  /** The drawing a sticky note is on, for the row's subtitle. Null for tasks and todos. */
+  canvas?: string | null;
   reason: string;
 };
 

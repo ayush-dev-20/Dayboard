@@ -14,6 +14,8 @@
 - **Schedule history** (`task_schedule_history`, `feature_epochs`): `updateTask` records a row whenever a due date really changes (online and replayed offline changes both go through it). "Not enough history yet" until two weeks have been recorded. Pruned after a year (`review.prune_history`, daily).
 - **Today card** "Your weekly review is ready" for a finished, unread review, with Open and Not now; never offered again once opened or dismissed. **Settings → Productivity → Weekly review**: switch, day, hour.
 
+**Update 2026-12-22 (ADR 0025):** facts version 2 adds **Journal** (days of the week with writing: ids and dates only, never text) and **Sticky notes** (made, completed, still open; kept apart from the task counts). Both are optional in `ReviewFacts`, so reviews stored at version 1 show neither block. `loadJournalDays` and `loadStickyFacts` are their own queries (classed `includes` in the task and note query-class lists). The prompt is `WEEKLY_REVIEW_V2`; the fact keys `journal` and `stickies` can back a suggestion. A week with only journal writing or only sticky notes is no longer "empty". Carry-forward is still tasks only.
+
 ## Why
 
 The product rule is that facts are observed and suggestions are advice, and a model must never touch a number. So facts are plain code over the person's own data, and the model's answer is only ever validated against them. ADR 0026 has the reasoning and the alternatives.

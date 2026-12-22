@@ -83,6 +83,8 @@ export const ACCESS_CLASSES: Record<string, AccessClass> = {
   "src/db/queries/ai.ts:loadDailyStats": "owner-by-design",
   "src/db/queries/ai.ts:loadContextItems": "owner-by-design",
   "src/db/queries/ai.ts:loadPlanCandidates": "owner-by-design",
+  "src/db/queries/ai.ts:loadPlanTodos": "owner-by-design",
+  "src/db/queries/ai.ts:loadPlanStickies": "owner-by-design",
   // src/db/queries/assistant.ts
   "src/db/queries/assistant.ts:readItem": "owner",
   "src/db/queries/assistant.ts:listTasksFor": "owner",
@@ -166,6 +168,8 @@ export const ACCESS_CLASSES: Record<string, AccessClass> = {
   "src/lib/notifications/reminders.ts:upcomingInApp": "owner-by-design",
   // src/lib/review/load.ts
   "src/lib/review/load.ts:loadFactsInput": "owner-by-design",
+  "src/lib/review/load.ts:loadJournalDays": "owner-by-design",
+  "src/lib/review/load.ts:loadStickyFacts": "owner-by-design",
   // src/lib/review/service.ts
   "src/lib/review/service.ts:applyCarryForward": "owner-by-design",
   "src/lib/review/service.ts:undoCarryForward": "owner-by-design",

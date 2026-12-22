@@ -219,7 +219,7 @@ describe("writing help: replacement planning", () => {
 describe("prompts", () => {
   it("each feature has its own version id", () => {
     expect(PROMPT_VERSIONS.GENERATE_CONTENT).toBe("GENERATE_CONTENT_V2");
-    expect(PROMPT_VERSIONS.PLAN_DAY).toBe("PLAN_DAY_V2");
+    expect(PROMPT_VERSIONS.PLAN_DAY).toBe("PLAN_DAY_V3");
     expect(PROMPT_VERSIONS.EDIT_SELECTION).toBe("EDIT_SELECTION_V2");
   });
 
@@ -263,6 +263,15 @@ describe("prompts", () => {
     };
     const plain = planDayPrompt([task], "2026-10-03", "UTC");
     expect(plain).not.toContain("free_time");
+    // Each row says what kind of item it is, so the model can mix tasks, todos and sticky notes.
+    expect(plain).toContain("kind: task");
+    const mixed = planDayPrompt(
+      [task, { ...task, id: B, kind: "todo" }, { ...task, id: C, kind: "sticky" }],
+      "2026-10-03",
+      "UTC",
+    );
+    expect(mixed).toContain(`id: ${B} | kind: todo`);
+    expect(mixed).toContain(`id: ${C} | kind: sticky`);
 
     const busy = planDayPrompt([task], "2026-10-03", "UTC", {
       freeWindows: ["09:00–10:00", "15:00–18:00"],

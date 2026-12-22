@@ -3,8 +3,11 @@ import { expect, type Page } from "@playwright/test";
 import { test } from "./fixtures";
 import {
   findUser,
+  insertCanvas,
+  insertJournalEntry,
   insertPostponements,
   insertReview,
+  insertSticky,
   insertTask,
   restoreHistoryEpoch,
   reviewPrefsOf,
@@ -97,6 +100,51 @@ test.describe("the page and generating", () => {
       partial: true,
       suggestions_status: "GENERATED",
     });
+  });
+
+  test("shows the journal days and the sticky notes of the week, and never what was written", async ({
+    page,
+  }) => {
+    const { userId } = await personWithAWeek(page);
+    await insertJournalEntry(userId, today(), { text: "SECRET-JOURNAL-LINE went fine" });
+    // Opened but never written in: not a day written.
+    await insertJournalEntry(userId, addDays(today(), -1), { text: "" });
+    const board = await insertCanvas(userId, { title: "Launch board" });
+    await insertSticky(userId, board, { title: "Call the printer" });
+    await insertSticky(userId, board, {
+      title: "Order stamps",
+      status: "DONE",
+      completedAt: new Date().toISOString(),
+    });
+    await generate(page);
+
+    const journal = page.getByRole("region", { name: "Journal" });
+    await expect(journal.getByText("You wrote in your journal on 1 day of 7.")).toBeVisible();
+    await expect(page.getByText("SECRET-JOURNAL-LINE")).toHaveCount(0);
+    await journal.getByText("Entries (1)").click();
+    await expect(journal.getByRole("link")).toHaveCount(1);
+
+    const stickies = page.getByRole("region", { name: "Sticky notes" });
+    await expect(stickies.getByText("2 sticky notes added, 1 completed.")).toBeVisible();
+    await stickies.getByText("Completed (1)").click();
+    await expect(stickies.getByRole("link", { name: "Order stamps" })).toBeVisible();
+    // The ordinary task counts leave sticky notes out.
+    await expect(page.getByText("3 tasks and 0 todos completed.")).toBeVisible();
+  });
+
+  test("a review made before the journal and sticky notes were counted shows neither block", async ({
+    page,
+  }) => {
+    const account = await signUp(page, { email: uniqueEmail("review-old") });
+    const user = (await findUser(account.email))!;
+    await insertReview(user.id, {
+      weekStart: addDays(weekStart(), -7),
+      weekEnd: addDays(weekEnd(), -7),
+    });
+    await page.goto(`/review?week=${addDays(weekStart(), -7)}`);
+    await expect(heading(page, "What happened")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Journal" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Sticky notes" })).toHaveCount(0);
   });
 
   test("a Based on chip takes you to the fact it rests on and marks it", async ({ page }) => {

@@ -42,6 +42,14 @@ export type FactsInput = {
   postponed: { taskId: string; title: string; count: number }[];
   inboxCaptured: number;
   inboxProcessed: number;
+  /** Journal entries dated in the week that have writing in them, oldest day first. */
+  journalDays: { id: string; date: string }[];
+  stickyCreated: number;
+  stickyCompletedTotal: number;
+  /** Most recently completed first. */
+  stickyRecent: { id: string; title: string; completedAt: Date }[];
+  stickyOpenTotal: number;
+  stickyOpen: { id: string; title: string; dueDate: string | null }[];
 };
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -175,5 +183,16 @@ export function computeFacts(input: FactsInput, projectNames: Map<string, string
         : [],
     },
     inbox: { captured: input.inboxCaptured, processed: input.inboxProcessed },
+    journal: { entries: input.journalDays.length, days: input.journalDays.slice(0, 7) },
+    stickies: {
+      created: input.stickyCreated,
+      completed: input.stickyCompletedTotal,
+      recent: input.stickyRecent.slice(0, LIMITS.stickyTitles).map((c) => ({
+        id: c.id,
+        title: c.title,
+        completedAt: c.completedAt.toISOString(),
+      })),
+      open: { count: input.stickyOpenTotal, items: input.stickyOpen.slice(0, LIMITS.stickyTitles) },
+    },
   };
 }

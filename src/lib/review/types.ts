@@ -10,16 +10,20 @@ export const FACT_KEYS = [
   "calendar",
   "postponements",
   "inbox",
+  "journal",
+  "stickies",
 ] as const;
 export type FactKey = (typeof FACT_KEYS)[number];
 
-export const FACTS_VERSION = 1;
+/** 2: the journal and sticky notes were added. A review made at version 1 simply has no `journal` or `stickies`. */
+export const FACTS_VERSION = 2;
 
 /** Facts only ever list this many items; the rest is a count. */
 export const LIMITS = {
   completedTitles: 10,
   overdueItems: 10,
   noteTitles: 8,
+  stickyTitles: 8,
   carryForward: 8,
   focusAreas: 3,
   watchouts: 3,
@@ -84,6 +88,28 @@ export type ReviewFacts = {
     items: { taskId: string; title: string; count: number }[];
   };
   inbox: { captured: number; processed: number };
+  /**
+   * Journal entries of the week (V3 feature 02): which days have one with writing in it. Dates and ids only, never the
+   * text. Absent in a review made before facts version 2.
+   */
+  journal?: {
+    /** Entries with something written in them, dated inside the week. */
+    entries: number;
+    /** Oldest day first. */
+    days: { id: string; date: string }[];
+  };
+  /**
+   * Sticky notes (V3 feature 01 §13) on drawings the person can see. They are tasks that live on a drawing, so they are
+   * counted apart from the ordinary tasks above. Absent in a review made before facts version 2.
+   */
+  stickies?: {
+    created: number;
+    completed: number;
+    /** Most recently completed first. */
+    recent: { id: string; title: string; completedAt: string }[];
+    /** Open, and due on or before the end of the week or in progress. */
+    open: { count: number; items: { id: string; title: string; dueDate: string | null }[] };
+  };
 };
 
 export type FactRef = { fact: FactKey; ids: string[] };

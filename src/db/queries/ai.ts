@@ -3,7 +3,16 @@ import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } f
 import { db } from "@/db/client";
 import { searchWorkspace } from "@/db/queries/search";
 import { plainTasks } from "@/db/queries/task-filters";
-import { aiDailySuggestions, inboxItems, notes, projects, tags, tasks, todos } from "@/db/schema";
+import {
+  aiDailySuggestions,
+  canvases,
+  inboxItems,
+  notes,
+  projects,
+  tags,
+  tasks,
+  todos,
+} from "@/db/schema";
 import { startOfUserDay, getUserToday, type DayPrefs } from "@/lib/dates/today";
 import {
   MAX_CANDIDATES,
@@ -336,9 +345,17 @@ export async function loadContextItems(
 }
 
 /** Most tasks of each kind that Plan my day looks at, and in all (feature 08 §6.1). */
-export const PLAN_LIMITS = { overdue: 15, dueToday: 15, high: 10, total: 40 } as const;
+export const PLAN_LIMITS = {
+  overdue: 15,
+  dueToday: 15,
+  high: 10,
+  total: 40,
+  todos: 10,
+  stickies: 8,
+} as const;
 
-export type PlanCandidateRow = Omit<PlanProposal, "reason"> & {
+export type PlanCandidateRow = Omit<PlanProposal, "reason" | "kind"> & {
+  kind: PlanProposal["kind"];
   status: string;
   subtasksDone: number;
   subtasksTotal: number;
@@ -421,6 +438,7 @@ export async function loadPlanCandidates(
   const counts = new Map(subs.map((r) => [r.parent, r]));
 
   return picked.map((t) => ({
+    kind: "task" as const,
     taskId: t.id,
     title: t.title,
     emoji: t.emoji,
@@ -430,5 +448,97 @@ export async function loadPlanCandidates(
     project: t.project,
     subtasksDone: counts.get(t.id)?.done ?? 0,
     subtasksTotal: counts.get(t.id)?.total ?? 0,
+  }));
+}
+
+/**
+ * The todos Plan my day may choose from: open, not archived, and either due today or earlier or with no date, which is the
+ * set Today already shows. Dated ones come first. Owner-scoped. Todos have no priority and no subtasks.
+ */
+export async function loadPlanTodos(userId: string, prefs: DayPrefs): Promise<PlanCandidateRow[]> {
+  const today = getUserToday(prefs);
+  const rows = await db
+    .select({
+      id: todos.id,
+      title: todos.title,
+      emoji: todos.emoji,
+      dueDate: todos.dueDate,
+      project: projects.name,
+    })
+    .from(todos)
+    .leftJoin(projects, eq(projects.id, todos.projectId))
+    .where(
+      and(
+        eq(todos.userId, userId),
+        isNull(todos.deletedAt),
+        isNull(todos.archivedAt),
+        eq(todos.isComplete, false),
+        or(isNull(todos.dueDate), lte(todos.dueDate, today)),
+      ),
+    )
+    .orderBy(sql`${todos.dueDate} asc nulls last`, asc(todos.sortOrder))
+    .limit(PLAN_LIMITS.todos);
+  return rows.map((t) => ({
+    kind: "todo" as const,
+    taskId: t.id,
+    title: t.title,
+    emoji: t.emoji,
+    status: "OPEN",
+    priority: "NONE" as const,
+    dueDate: t.dueDate,
+    project: t.project,
+    subtasksDone: 0,
+    subtasksTotal: 0,
+  }));
+}
+
+/**
+ * The sticky notes Plan my day may choose from: open ones on a drawing the person can see that are in progress, due today
+ * or earlier, or high priority. A sticky note is a task that lives on a drawing, so it can be given a date like any task.
+ * Owner-scoped. Planning a sticky note moves its date; it cannot be Today's focus.
+ */
+export async function loadPlanStickies(
+  userId: string,
+  prefs: DayPrefs,
+): Promise<PlanCandidateRow[]> {
+  const today = getUserToday(prefs);
+  const rows = await db
+    .select({
+      id: tasks.id,
+      title: tasks.title,
+      status: tasks.status,
+      priority: tasks.priority,
+      dueDate: tasks.dueDate,
+      canvas: canvases.title,
+    })
+    .from(tasks)
+    .innerJoin(canvases, eq(canvases.id, tasks.stickyCanvasId))
+    .where(
+      and(
+        eq(tasks.userId, userId),
+        eq(tasks.kind, "STICKY"),
+        isNull(tasks.deletedAt),
+        isNull(tasks.archivedAt),
+        open,
+        eq(canvases.userId, userId),
+        isNull(canvases.deletedAt),
+        isNull(canvases.archivedAt),
+        or(eq(tasks.status, "IN_PROGRESS"), lte(tasks.dueDate, today), eq(tasks.priority, "HIGH")),
+      ),
+    )
+    .orderBy(sql`${tasks.dueDate} asc nulls last`, asc(tasks.sortOrder))
+    .limit(PLAN_LIMITS.stickies);
+  return rows.map((t) => ({
+    kind: "sticky" as const,
+    taskId: t.id,
+    title: t.title,
+    emoji: null,
+    status: t.status,
+    priority: t.priority,
+    dueDate: t.dueDate,
+    project: null,
+    canvas: t.canvas,
+    subtasksDone: 0,
+    subtasksTotal: 0,
   }));
 }

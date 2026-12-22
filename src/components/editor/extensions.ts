@@ -74,7 +74,8 @@ export function createExtensions(placeholder = "", options: ExtensionOptions = {
         !(tr.getMeta("y-sync$") as { isChangeOrigin?: boolean } | undefined)?.isChangeOrigin,
     }),
     TaskList,
-    TaskItem.configure({ nested: false }),
+    // Nested: Tab on a checklist item makes it a sub-item of the one above, Shift+Tab brings it back out.
+    TaskItem.configure({ nested: true }),
     createCallout(interactive),
     createToggle(interactive),
     ToggleSummary,

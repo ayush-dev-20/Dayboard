@@ -211,6 +211,55 @@ test.describe("nested lists", () => {
   });
 });
 
+test.describe("nested checklists", () => {
+  test("Tab makes a checkbox a sub-item that is indented, Shift+Tab brings it back, and it is saved", async ({
+    page,
+  }) => {
+    const { user } = await openBlank(page);
+    await page.keyboard.type("[ ] Plan trip");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Book flights");
+    await page.keyboard.press("Tab");
+
+    const lists = editor(page).locator('ul[data-type="taskList"]');
+    await expect(lists).toHaveCount(2);
+    const parentBox = await editor(page).getByRole("checkbox").nth(0).boundingBox();
+    const childBox = await editor(page).getByRole("checkbox").nth(1).boundingBox();
+    // One box and its gap further in, and below.
+    expect(childBox!.x).toBeGreaterThan(parentBox!.x + 18);
+    expect(childBox!.y).toBeGreaterThan(parentBox!.y);
+
+    // Ticking the parent strikes only its own words, never the sub-item under it.
+    await editor(page).getByRole("checkbox").nth(0).check();
+    const decorations = await editor(page)
+      .locator("li > div > p")
+      .evaluateAll((ps) => ps.map((p) => getComputedStyle(p).textDecorationLine));
+    expect(decorations).toEqual(["line-through", "none"]);
+
+    // Saved as a taskList inside a taskItem inside a taskList.
+    await expect
+      .poll(async () => {
+        const saved = JSON.stringify((await noteByTitle(user.id, "Blocks"))?.content_json);
+        return saved.match(/"type":"taskList"/g)?.length ?? 0;
+      })
+      .toBe(2);
+
+    await page.keyboard.press("Shift+Tab");
+    await expect(lists).toHaveCount(1);
+  });
+
+  test("the Indent and Outdent buttons do the same for a checkbox", async ({ page }) => {
+    await openBlank(page);
+    await page.keyboard.type("[ ] First");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second");
+    await page.getByRole("button", { name: "Indent" }).click();
+    await expect(editor(page).locator('ul[data-type="taskList"]')).toHaveCount(2);
+    await page.getByRole("button", { name: "Outdent" }).click();
+    await expect(editor(page).locator('ul[data-type="taskList"]')).toHaveCount(1);
+  });
+});
+
 const p = (text: string) => ({ type: "paragraph", content: text ? [{ type: "text", text }] : [] });
 const doc = (...content: unknown[]) => ({ type: "doc", content });
 const item = (...content: unknown[]) => ({ type: "listItem", content });

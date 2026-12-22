@@ -69,7 +69,8 @@ const Item = ({
 );
 
 export function FactsView({ facts }: { facts: ReviewFacts }) {
-  const { completed, overdue, notes, projects, calendar, postponements, inbox } = facts;
+  const { completed, overdue, notes, projects, calendar, postponements, inbox, journal, stickies } =
+    facts;
   const done = completed.tasks + completed.todos;
   const today = facts.asOf;
 
@@ -163,6 +164,77 @@ export function FactsView({ facts }: { facts: ReviewFacts }) {
           </More>
         ) : null}
       </Block>
+
+      {/* Reviews made before the journal and sticky notes were added have neither block. */}
+      {journal ? (
+        <Block id="journal" title="Journal">
+          <p className="type-body-lg">
+            {journal.entries === 0
+              ? "No journal entry was written this week."
+              : `You wrote in your journal on ${countOf(journal.entries, "day", "days")} of 7.`}
+          </p>
+          {journal.days.length > 0 ? (
+            <More summary={`Entries (${journal.days.length})`}>
+              <Items label="Journal entries">
+                {journal.days.map((d) => (
+                  <Item key={d.id} id={`journal-${d.id}`}>
+                    <Link href={`/journal/${d.id}`} className={linkClass}>
+                      {weekdayName(d.date)}, {formatDay(d.date, today)}
+                    </Link>
+                  </Item>
+                ))}
+              </Items>
+            </More>
+          ) : null}
+        </Block>
+      ) : null}
+
+      {stickies ? (
+        <Block id="stickies" title="Sticky notes">
+          <p className="type-body-lg">
+            {stickies.created === 0 && stickies.completed === 0 && stickies.open.count === 0
+              ? "No sticky notes this week."
+              : `${countOf(stickies.created, "sticky note", "sticky notes")} added, ${stickies.completed} completed.`}
+          </p>
+          {stickies.open.count > 0 ? (
+            <p className="mt-1 type-body-md text-muted-foreground">
+              {countOf(stickies.open.count, "sticky note is", "sticky notes are")} still open and
+              due or in progress.
+            </p>
+          ) : null}
+          {stickies.recent.length > 0 ? (
+            <More summary={`Completed (${stickies.recent.length})`}>
+              <Items label="Completed sticky notes">
+                {stickies.recent.map((t) => (
+                  <Item key={t.id} id={`stickies-${t.id}`}>
+                    <Link href={`/tasks/${t.id}`} className={linkClass}>
+                      {t.title}
+                    </Link>
+                  </Item>
+                ))}
+              </Items>
+            </More>
+          ) : null}
+          {stickies.open.items.length > 0 ? (
+            <More summary={`Still open (${stickies.open.items.length})`}>
+              <Items label="Open sticky notes">
+                {stickies.open.items.map((t) => (
+                  <Item key={t.id} id={`stickies-${t.id}`}>
+                    <Link href={`/tasks/${t.id}`} className={linkClass}>
+                      {t.title}
+                    </Link>
+                    {t.dueDate ? (
+                      <span className="ml-2 type-body-sm text-muted-foreground">
+                        due {formatDay(t.dueDate, today)}
+                      </span>
+                    ) : null}
+                  </Item>
+                ))}
+              </Items>
+            </More>
+          ) : null}
+        </Block>
+      ) : null}
 
       <Block id="projects" title="Projects">
         {projects.active.length === 0 ? (

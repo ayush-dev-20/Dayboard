@@ -133,6 +133,8 @@ export const reviewSuggestionsOutputSchema = z.object({
             "calendar",
             "postponements",
             "inbox",
+            "journal",
+            "stickies",
           ]),
           ids: z.array(z.string()).nullish(),
         }),

@@ -1,6 +1,7 @@
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyCarry, dismissCard, markViewed, undoCarry } from "@/actions/review";
+import { createCanvas } from "@/actions/canvases";
 import { GET as getRoute } from "@/app/api/review/[weekStart]/route";
 import { POST as suggestionsRoute } from "@/app/api/review/[weekStart]/suggestions/route";
 import { POST as generateRoute } from "@/app/api/review/generate/route";
@@ -11,6 +12,7 @@ import { db } from "@/db/client";
 import {
   aiUsage,
   auditLog,
+  canvases,
   featureEpochs,
   inboxItems,
   jobs,
@@ -31,6 +33,7 @@ import { enqueueReview, pruneScheduleHistory, scanForReviews } from "@/lib/revie
 import { addSuggestions, generateReview, unreadReviewFor } from "@/lib/review/service";
 import { currentWeek } from "@/lib/review/week";
 import { uuidv7 } from "@/lib/ids";
+import type { TiptapDoc } from "@/lib/editor/types";
 import type { ReviewDTO } from "@/lib/review/types";
 import { actAs, createTestUser, ok, setPreferences, type TestUser } from "./harness";
 
@@ -237,6 +240,147 @@ describe("the facts", () => {
   });
 });
 
+describe("the journal and sticky notes in the facts", () => {
+  const empty: TiptapDoc = { type: "doc", content: [] };
+  const written = (text: string): { contentJson: TiptapDoc; contentText: string } => ({
+    contentJson: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+    },
+    contentText: text,
+  });
+
+  async function journalAndStickies(label: string) {
+    const who = await createTestUser(label);
+    actAs(who);
+    // A project of its own, so nothing here is counted twice with the ordinary tasks.
+    await db.insert(notes).values([
+      // Inside the week, with writing: counted.
+      {
+        userId: who.id,
+        title: "Monday, 12 October 2026",
+        journalDate: "2026-10-12",
+        ...written("PRIVATE-JOURNAL-TEXT went well"),
+      },
+      {
+        userId: who.id,
+        title: "Thursday, 15 October 2026",
+        journalDate: "2026-10-15",
+        ...written("another day"),
+      },
+      // Opened but never written in: not counted.
+      {
+        userId: who.id,
+        title: "Friday, 16 October 2026",
+        journalDate: "2026-10-16",
+        contentJson: empty,
+        contentText: "",
+      },
+      // Outside the week, and in Trash: not counted.
+      {
+        userId: who.id,
+        title: "Sunday, 11 October 2026",
+        journalDate: "2026-10-11",
+        ...written("last week"),
+      },
+      {
+        userId: who.id,
+        title: "Saturday, 17 October 2026",
+        journalDate: "2026-10-17",
+        deletedAt: at("2026-10-17T12:00:00Z"),
+        ...written("thrown away"),
+      },
+    ]);
+    const board = ok(await createCanvas({ title: "Launch board" }));
+    const gone = ok(await createCanvas({ title: "Old board" }));
+    await db
+      .update(canvases)
+      .set({ deletedAt: at("2026-10-16T00:00:00Z") })
+      .where(eq(canvases.id, gone.id));
+    const sticky = (title: string, over: Partial<typeof tasks.$inferInsert> = {}) =>
+      task(who, title, { kind: "STICKY", stickyCanvasId: board.id, status: "PLANNED", ...over });
+    const made = await sticky("Call the printer", { createdAt: at("2026-10-13T09:00:00Z") });
+    const finished = await sticky("Order stamps", {
+      status: "DONE",
+      completedAt: at("2026-10-14T10:00:00Z"),
+      createdAt: at("2026-10-01T09:00:00Z"),
+    });
+    const stillOpen = await sticky("Book the hall", {
+      dueDate: "2026-10-16",
+      createdAt: at("2026-10-02T09:00:00Z"),
+    });
+    // Not counted: before the week, on a drawing in Trash, and an ordinary task that only looks similar.
+    await sticky("Last week's", {
+      status: "DONE",
+      completedAt: at("2026-10-05T10:00:00Z"),
+      createdAt: at("2026-10-04T09:00:00Z"),
+    });
+    await task(who, "On a trashed drawing", {
+      kind: "STICKY",
+      stickyCanvasId: gone.id,
+      status: "DONE",
+      completedAt: at("2026-10-14T10:00:00Z"),
+      createdAt: at("2026-10-14T09:00:00Z"),
+    });
+    await done(who, "Plain task", "2026-10-14T10:00:00Z");
+    return { who, made, finished, stillOpen };
+  }
+
+  it("lists the journal days with writing and the sticky notes made, finished and open, apart from tasks", async () => {
+    const { who, made, finished, stillOpen } = await journalAndStickies("jour-stick");
+    const { review } = await generateReview(who.id, { origin: "AUTO", now: NOW });
+    const facts = review!.facts!;
+
+    expect(facts.version).toBe(2);
+    expect(facts.journal!.entries).toBe(2);
+    expect(facts.journal!.days.map((d) => d.date)).toEqual(["2026-10-12", "2026-10-15"]);
+    expect(facts.stickies).toMatchObject({ created: 1, completed: 1 });
+    expect(facts.stickies!.recent.map((t) => t.id)).toEqual([finished]);
+    expect(facts.stickies!.open.items.map((t) => t.id)).toEqual([stillOpen]);
+    // The ordinary tasks do not include the sticky notes.
+    expect(facts.completed.tasks).toBe(1);
+    expect(made).toBeTruthy();
+  });
+
+  it("never carries what was written, and never someone else's", async () => {
+    const { who } = await journalAndStickies("jour-private");
+    await journalAndStickies("jour-other");
+    const { review } = await generateReview(who.id, { origin: "AUTO", now: NOW });
+    const text = JSON.stringify(review!.facts);
+    expect(text).not.toContain("PRIVATE-JOURNAL-TEXT");
+    expect(text).not.toContain("went well");
+    // Their own two entries, not four.
+    expect(review!.facts!.journal!.entries).toBe(2);
+    expect(review!.facts!.stickies!.created).toBe(1);
+  });
+
+  it("a week with only journal writing or only sticky notes is not an empty week", async () => {
+    const onlyJournal = await createTestUser("only-journal");
+    await db.insert(notes).values({
+      userId: onlyJournal.id,
+      title: "Tuesday, 13 October 2026",
+      journalDate: "2026-10-13",
+      ...written("a line"),
+    });
+    expect((await generateReview(onlyJournal.id, { origin: "AUTO", now: NOW })).outcome).toBe(
+      "CREATED",
+    );
+
+    const onlySticky = await createTestUser("only-sticky");
+    actAs(onlySticky);
+    const board = ok(await createCanvas({ title: "Board" }));
+    await task(onlySticky, "A note", {
+      kind: "STICKY",
+      stickyCanvasId: board.id,
+      status: "PLANNED",
+      createdAt: at("2026-10-14T09:00:00Z"),
+    });
+    expect((await generateReview(onlySticky.id, { origin: "AUTO", now: NOW })).outcome).toBe(
+      "CREATED",
+    );
+  });
+});
+
 describe("making a review", () => {
   it("is idempotent per week: a second automatic run changes nothing", async () => {
     const { who } = await busyWeek("idem");
@@ -304,7 +448,7 @@ describe("facts and suggestions are kept apart", () => {
     const row = (await rowFor(who))!;
     expect(row.facts).toEqual(review!.facts);
     expect(JSON.stringify(row.facts)).not.toContain(s.summary);
-    expect(row).toMatchObject({ promptVersion: "WEEKLY_REVIEW_V1" });
+    expect(row).toMatchObject({ promptVersion: "WEEKLY_REVIEW_V2" });
   });
 
   it("is facts-only when AI is off, and suggestions can be added later", async () => {

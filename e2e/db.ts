@@ -1008,6 +1008,21 @@ export async function stickiesOf(canvasId: string) {
     where sticky_canvas_id = ${canvasId} order by sort_order, created_at`;
 }
 
+/** A sticky note on a drawing, written straight to the table (it is a task of its own kind). */
+export async function insertSticky(
+  userId: string,
+  canvasId: string,
+  seed: { title: string; dueDate?: string; status?: string; completedAt?: string },
+) {
+  seedOrder += 1;
+  const [row] = await sql<{ id: string }[]>`
+    insert into tasks (id, user_id, title, status, kind, sticky_canvas_id, due_date, completed_at, sort_order)
+    values (gen_random_uuid(), ${userId}, ${seed.title}, ${seed.status ?? "PLANNED"}, 'STICKY', ${canvasId},
+            ${seed.dueDate ?? null}, ${seed.completedAt ?? null}, ${seedOrder * 1024})
+    returning id`;
+  return row!.id;
+}
+
 export async function stickyByTitle(userId: string, title: string) {
   const [row] = await sql<StickyRow[]>`select ${STICKY_COLUMNS} from tasks
     where user_id = ${userId} and title = ${title}`;

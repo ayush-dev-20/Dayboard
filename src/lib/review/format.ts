@@ -38,6 +38,8 @@ export const FACT_LABELS: Record<FactKey, string> = {
   calendar: "Calendar load",
   postponements: "Postponements",
   inbox: "Inbox",
+  journal: "Journal",
+  stickies: "Sticky notes",
 };
 
 /** Why a review has no suggestions, in one plain line. */
